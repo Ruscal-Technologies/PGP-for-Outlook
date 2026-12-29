@@ -36,3 +36,15 @@ jobs:
           node-version: '24'
       # Uses the runner's own Edge, and needs nothing from npm.
       - run: npm run test:browser
+
+  gnupg:
+    name: GnuPG check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      # Uses the runner's own GnuPG, and needs nothing from npm.
+      - run: npm run test:gnupg
