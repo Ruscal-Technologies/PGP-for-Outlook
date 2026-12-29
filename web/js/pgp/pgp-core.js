@@ -36,11 +36,12 @@ openpgp.config.allowMissingKeyFlags = true;
 /**
  * Returns true when the error is the OpenPGP.js "too weak" rejection thrown
  * by key.getEncryptionKey() when the key uses an algorithm listed in
- * config.rejectPublicKeyAlgorithms (e.g. ElGamal, DSA).
+ * config.rejectPublicKeyAlgorithms (e.g. ElGamal, DSA), or a rejected curve.
  */
 function _isWeakKeyError(err) {
   const msg = err?.message ?? '';
   return msg.includes('too weak') ||
+         msg.includes('keys using curve') ||
          msg.includes('Could not find valid encryption key');
 }
 

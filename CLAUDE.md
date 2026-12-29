@@ -90,12 +90,19 @@ reply-handoff-runtime-core.js ← calls quoted-content.js + reply-handoff-channe
 `web/js/openpgp.min.mjs` is an unmodified, committed copy of the npm package, so the web app still needs no build step. `package.json` pins the exact version under `dependencies`, which is what lets Dependabot raise alerts for it (a file on its own is invisible to Dependabot). To change the version:
 
 ```bash
+npm run compat:generate   # FIRST: records what the outgoing version does
 npm install --save-exact openpgp@<version>
-npm run vendor   # copies it into web/js/
+npm run vendor            # copies it into web/js/
 npm test
 ```
 
-`tests/vendored-openpgp.test.js` fails if the served copy differs from the installed package, so **a Dependabot PR for `openpgp` needs `npm run vendor` run on its branch before merging**. Never edit or reformat the copied files; `.gitattributes` keeps their line endings intact.
+**Record fixtures before each upgrade, and commit them with it.** `scripts/generate-compat-fixtures.mjs` uses the version currently in `web/js/` to write `tests/fixtures/openpgp-compat/<version>.json`: throwaway keys, messages, attachments and signatures across key types, ciphers and failure cases, plus what the add-in did with each. `tests/openpgp-compat.test.js` replays every recorded version against the current code, so users' existing keys and mail keep working. If the upgrade is already in place (a Dependabot branch, say), run the generator from a checkout of `main` instead. Notes:
+
+- Outcomes are coarse on purpose ("opens, signature valid", "refused"); error wording isn't compared. The shared checks are in `tests/helpers/compat-checks.js`; ones added there that need new recorded data only apply to later recordings.
+- Never edit or regenerate a recorded file. If a different outcome is really wanted, add it with a reason to `ACCEPTED_CHANGES` in that helper. A stricter or looser result nobody asked for is a regression.
+- Never put a real key in the generator.
+
+`tests/vendored-openpgp.test.js` fails if the served copy differs from the installed package, so **a Dependabot PR for `openpgp` needs fixtures recorded from `main`, and `npm run vendor` run on its branch, before merging**. Never edit or reformat the copied files; `.gitattributes` keeps their line endings intact.
 
 OpenPGP.js v6 is stricter than v5 about keys users already have. `pgp-core.js` deliberately keeps accepting keys without key flags, and signatures and encryption using the modern subkeys of a weak (DSA or RSA-1024) key upgraded with "Add Modern Subkeys"; signatures made by the weak key itself stay rejected. `tests/pgp-core-old-keys.test.js` covers this. Check it, and the release notes, before any major upgrade.
 
