@@ -163,6 +163,7 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
   // satisfies that on the first poll.
   const to = { getAsync: vi.fn((cb) => cb({ status: 'succeeded', value: recipients })) };
   const cc = { getAsync: vi.fn((cb) => cb({ status: 'succeeded', value: [] })) };
+  const bcc = { getAsync: vi.fn((cb) => cb({ status: 'succeeded', value: [] })) };
 
   global.Office = {
     onReady: () => {},
@@ -171,7 +172,7 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
     context: {
       mailbox: {
         userProfile: { emailAddress: 'me@example.com' },
-        item: { body: { getAsync, setAsync }, getAttachmentsAsync, to, cc },
+        item: { body: { getAsync, setAsync }, getAttachmentsAsync, to, cc, bcc },
       },
       requirements: { isSetSupported: () => true },
     },

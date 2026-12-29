@@ -424,3 +424,31 @@ describe('isMessageEncryptedToAll', () => {
     expect(await isMessageEncryptedToAll('not armor', [aliceKey])).toBe(false);
   });
 });
+
+describe('hideRecipients', () => {
+  const keyIds = async (armoredMessage) =>
+    (await openpgp.readMessage({ armoredMessage })).getEncryptionKeyIDs().map((id) => id.toHex());
+
+  // Covers the legacy key too: it goes through a separate retry path, and
+  // recipients must be able to find their key among mixed algorithms.
+  it('leaves no key IDs in messages or attachments, and every recipient can still decrypt', async () => {
+    const keys = await Promise.all([alice.publicKey, bob.publicKey, LEGACY_PUBLIC_KEY].map(readPublicKey));
+    const message = await encryptMessage('hi', keys, null, { hideRecipients: true });
+    const attachment = await encryptAttachment(new Uint8Array([1, 2]), 'a.bin', keys, null, { hideRecipients: true });
+
+    for (const armored of [message, attachment]) {
+      expect(await keyIds(armored)).toEqual(Array(3).fill('0'.repeat(16)));
+    }
+    for (const [armoredKey, passphrase] of [
+      [alice.privateKey, 'correct horse battery staple'],
+      [bob.privateKey, 'hunter2 hunter2 hunter2'],
+      [LEGACY_PRIVATE_KEY, LEGACY_PASSPHRASE],
+    ]) {
+      const key = await unlockPrivateKey(armoredKey, passphrase);
+      expect((await decryptMessage(message, key)).data).toBe('hi');
+      expect(Array.from((await decryptAttachment(attachment, key)).data)).toEqual([1, 2]);
+    }
+    // Nobody can be confirmed from a message that hides its recipients.
+    expect(await isMessageEncryptedToAll(message, [keys[0]])).toBe(false);
+  }, 15000);
+});

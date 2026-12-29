@@ -85,7 +85,7 @@ function updateSessionStatus() {
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
-/** @type {Array<{email:string, key:openpgp.Key|null, status:string, source:string|null, armoredKey:string|null}>} */
+/** @type {Array<{email:string, key:openpgp.Key|null, status:string, source:string|null, armoredKey:string|null, isBcc:boolean}>} */
 let _recipientResults = [];
 
 /** @type {Array<{id:string, name:string, contentType:string, size:number}>} */
@@ -213,12 +213,14 @@ async function loadRecipients() {
   const item = Office.context.mailbox.item;
 
   // Gather all recipient fields
-  const [toRaw, ccRaw] = await Promise.all([
+  const [toRaw, ccRaw, bccRaw] = await Promise.all([
     getRecipientsAsync(item.to),
     getRecipientsAsync(item.cc),
+    getRecipientsAsync(item.bcc),
   ]);
 
-  const all = [...(toRaw || []), ...(ccRaw || [])];
+  const visible = [...(toRaw || []), ...(ccRaw || [])];
+  const all = [...visible, ...(bccRaw || [])];
 
   if (all.length === 0) {
     // Reset rather than leaving whatever was resolved last time -- a caller
@@ -240,7 +242,8 @@ async function loadRecipients() {
   // that has since disappeared should not be kept. Read after the await, so a
   // key pasted while the lookup was running also survives.
   _recipientResults = mergePreservingManuallyResolvedKeys(
-    fresh, _recipientResults.filter(r => r.source === 'Pasted'));
+    fresh, _recipientResults.filter(r => r.source === 'Pasted'),
+  ).map((r, i) => ({ ...r, isBcc: i >= visible.length }));
 
   renderRecipientList();
   updateEncryptButton();
@@ -295,7 +298,7 @@ function renderRecipientList() {
 
     li.innerHTML = `
       <div class="pgp-recipient-item__header">
-        <span class="pgp-recipient-item__email">${escHtml(r.email)}</span>
+        <span class="pgp-recipient-item__email">${escHtml(r.email)}${r.isBcc ? ' (Bcc)' : ''}</span>
         <div class="pgp-recipient-item__actions">
           ${actionsHtml}
         </div>
@@ -523,7 +526,8 @@ async function handleEncrypt() {
 
 /**
  * @typedef {object} EncryptedState  What the message looked like as encrypted.
- * @property {string[]} emails       Recipients it was encrypted to.
+ * @property {string[]} visibleEmails  To/Cc recipients it was encrypted to.
+ * @property {string[]} bccEmails    Bcc recipients it was encrypted to.
  * @property {number} pgpCount       Encrypted attachments it should now have.
  * @property {string[]} plainNames   Inline attachments the user chose to leave as they are.
  */
@@ -604,7 +608,11 @@ async function runEncrypt() {
     //    — company keys if enabled
     const ownPublicKey = await readPublicKey(getPublicKey());
     const recipientKeys = _recipientResults.map(r => r.key).filter(Boolean);
-    const emails = _recipientResults.map(r => r.email);
+    const visibleEmails = _recipientResults.filter(r => !r.isBcc).map(r => r.email);
+    const bccEmails = _recipientResults.filter(r => r.isBcc).map(r => r.email);
+    // An encrypted message lists the key ID of everyone it is encrypted to,
+    // which would tell To/Cc recipients who was on Bcc.
+    const encryptOptions = { hideRecipients: bccEmails.length > 0 };
 
     const includeCompanyKey = isCompanyKeyEnabled() && el('company-key-toggle').checked;
     const companyKeyObjects = includeCompanyKey ? _companyKeys.map(ck => ck.key) : [];
@@ -675,7 +683,7 @@ async function runEncrypt() {
     const plainNames = _inlineAttachments.map(a => a.name);
     let pgpCount = 0;
 
-    const encryptedBody = await encryptMessage(bodyHtml, allEncryptionKeys, signingKey);
+    const encryptedBody = await encryptMessage(bodyHtml, allEncryptionKeys, signingKey, encryptOptions);
 
     // The outer body is plain-text PGP armor — recipients without the add-in
     // will see the raw armor; those with it will decrypt and render the HTML.
@@ -691,12 +699,12 @@ async function runEncrypt() {
         await removeAllAttachments();
       } else {
         showStatus('Encrypting attachments…', 'info');
-        pgpCount = await encryptAttachments(allEncryptionKeys, signingKey);
+        pgpCount = await encryptAttachments(allEncryptionKeys, signingKey, encryptOptions);
       }
     }
 
     showStatus('✓ Message encrypted. Click Send when ready.', 'success');
-    return { outcome: EncryptOutcome.ENCRYPTED, state: { emails, pgpCount, plainNames } };
+    return { outcome: EncryptOutcome.ENCRYPTED, state: { visibleEmails, bccEmails, pgpCount, plainNames } };
 
   } catch (e) {
     if (e.message === 'Cancelled by user.') {
@@ -861,7 +869,7 @@ async function handleAutoEncrypt() {
 
 // ── Pre-send checks ───────────────────────────────────────────────────────────
 //
-// Outlook leaves To/Cc, attachments and the body editable while this pane is
+// Outlook leaves To/Cc/Bcc, attachments and the body editable while this pane is
 // encrypting, and Office.js has no way to lock them. So everything is read back
 // immediately before an automatic send. Each check returns a description of the
 // problem, or null when it is safe to send; anything unreadable is a problem.
@@ -902,15 +910,20 @@ function findPlainAttachments(attachments, allowedNames = []) {
 /** For a message this pane just encrypted. @param {EncryptedState} state */
 async function findChangeSinceEncryption(state) {
   const item = Office.context.mailbox.item;
-  const [to, cc, attachments, bodyText] = await Promise.all([
+  const [to, cc, bcc, attachments, bodyText] = await Promise.all([
     getRecipientsAsync(item.to),
     getRecipientsAsync(item.cc),
+    getRecipientsAsync(item.bcc),
     readAttachmentsAsync(),
     getBodyAsync(Office.CoercionType.Text),
   ]);
 
+  // Visible and Bcc recipients are compared separately: moving someone from To
+  // to Bcc keeps the same addresses, but the message would still identify them.
   const normalize = emails => emails.map(e => e.toLowerCase()).sort().join('\n');
-  if (normalize([...to, ...cc].map(r => r.emailAddress)) !== normalize(state.emails)) {
+  const matches = (recipients, emails) =>
+    normalize(recipients.map(r => r.emailAddress)) === normalize(emails);
+  if (!matches([...to, ...cc], state.visibleEmails) || !matches(bcc, state.bccEmails)) {
     return 'the recipients changed during encryption';
   }
   const plain = findPlainAttachments(attachments, state.plainNames);
@@ -933,6 +946,11 @@ async function findProblemWithEncryptedMessage() {
   const plain = findPlainAttachments(attachments);
   if (plain.length > 0) return `these attachments are not encrypted: ${plain.join(', ')}`;
   // _recipientResults was refreshed by the runEncrypt() call just before this.
+  // With Bcc, either the message hides its recipients and they can't be
+  // checked, or it doesn't and would reveal the Bcc recipient.
+  if (_recipientResults.some(r => r.isBcc)) {
+    return "it was encrypted earlier and has Bcc recipients, so its recipients can't be confirmed";
+  }
   if (!await isMessageEncryptedToAll(bodyText, _recipientResults.map(r => r.key))) {
     return 'it is not encrypted for all of the current recipients';
   }
@@ -1490,7 +1508,7 @@ async function removeAllAttachments() {
   await loadAttachments();
 }
 
-async function encryptAttachments(encryptionKeys, signingKey) {
+async function encryptAttachments(encryptionKeys, signingKey, encryptOptions) {
   const item = Office.context.mailbox.item;
   let encryptedCount = 0;
 
@@ -1532,7 +1550,8 @@ async function encryptAttachments(encryptionKeys, signingKey) {
       rawBytes,
       plainName,
       encryptionKeys,
-      signingKey
+      signingKey,
+      encryptOptions
     );
 
     // Add the encrypted version BEFORE removing the original (same order as
@@ -1597,7 +1616,7 @@ function wireRecipientListEvents() {
       e.target.disabled = true;
       e.target.textContent = '…';
       const result = await resolveRecipients([_recipientResults[idx].email]);
-      _recipientResults[idx] = result[0];
+      _recipientResults[idx] = { ...result[0], isBcc: _recipientResults[idx].isBcc };
       renderRecipientList(); // replaces innerHTML; delegation keeps the handler alive
       updateEncryptButton();
     }

@@ -16,6 +16,7 @@ software, plugins, or IT-managed infrastructure.
 | **Contacts' keyring** | Store, search, and remove trusted contacts' public keys |
 | **Key discovery** | Automatic lookup via WKD → VKS (keys.openpgp.org) → manual paste |
 | **Message encryption** | Encrypts the message body and replaces it with PGP armor before sending |
+| **Bcc support** | Encrypts to Bcc recipients too. Key IDs are hidden on those messages so To/Cc recipients can't see who was on Bcc, though they can still tell that additional keys were included |
 | **Message signing** | Optionally signs outgoing messages so recipients can verify authorship; off by default, configurable per-user and per-message |
 | **Encrypt to self** | Your own public key is always included so you can read your Sent items |
 | **Company / legal key** | Org-level key added to every encrypted message (configurable, optional or required) |

@@ -66,8 +66,8 @@ const ok = (value) => ({ status: 'succeeded', value });
 const failed = (message) => ({ status: 'failed', error: { message } });
 const status = () => document.getElementById('status-bar').textContent;
 
-async function openPane({ body = '<p>hello</p>', to = ['friend@example.com'], attachments = [] } = {}) {
-  outlook = { body, to, cc: [], attachments, nextId: 100, addError: null, listError: null };
+async function openPane({ body = '<p>hello</p>', to = ['friend@example.com'], bcc = [], attachments = [] } = {}) {
+  outlook = { body, to, cc: [], bcc, attachments, nextId: 100, addError: null, listError: null };
   sendAsync = vi.fn((cb) => cb(ok()));
   const recipientField = (field) => ({
     getAsync: (cb) => cb(ok(outlook[field].map((emailAddress) => ({ emailAddress })))),
@@ -88,6 +88,7 @@ async function openPane({ body = '<p>hello</p>', to = ['friend@example.com'], at
         item: {
           to: recipientField('to'),
           cc: recipientField('cc'),
+          bcc: recipientField('bcc'),
           sendAsync,
           getComposeTypeAsync: (cb) => cb(ok({ composeType: 'newMail' })),
           body: {
@@ -310,6 +311,82 @@ describe('Encrypt & Send: incomplete encryption is never treated as a send retry
     await settle(compose.runForceEncryptAndSend());
 
     expect(sendAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Bcc recipients', () => {
+  const hideFlags = () => [
+    pgpCore.encryptMessage.mock.calls[0][3],
+    ...pgpCore.encryptAttachment.mock.calls.map((c) => c[4]),
+  ];
+
+  it('are encrypted to, with every recipient hidden in body and attachments', async () => {
+    await openPane({ bcc: ['secret@example.com'], attachments: [{ id: 'a1', name: 'r.pdf', isInline: false }] });
+    await settle(compose.runForceEncryptAndSend());
+
+    expect(pgpCore.encryptMessage.mock.calls[0][1]).toContainEqual({ for: 'secret@example.com' });
+    expect(pgpCore.encryptAttachment.mock.calls[0][2]).toContainEqual({ for: 'secret@example.com' });
+    expect(hideFlags()).toEqual([{ hideRecipients: true }, { hideRecipients: true }]);
+    expect(sendAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('are the only case in which recipients are hidden', async () => {
+    await openPane({ attachments: [{ id: 'a1', name: 'r.pdf', isInline: false }] });
+    await settle(compose.runForceEncryptAndSend());
+
+    expect(hideFlags()).toEqual([{ hideRecipients: false }, { hideRecipients: false }]);
+  });
+
+  it('are enough on their own, with To and Cc empty', async () => {
+    await openPane({ to: [], bcc: ['secret@example.com'] });
+    expect(await settle(compose.handleEncrypt())).toBe(true);
+  });
+
+  it('block encryption when they have no key, and are labeled in the list', async () => {
+    keyDiscovery.resolveRecipients.mockImplementation(async (emails) => emails.map(
+      (e) => (e === 'secret@example.com' ? missing(e) : found(e)),
+    ));
+    await openPane({ bcc: ['secret@example.com'] });
+
+    expect(await settle(compose.handleEncrypt())).toBe(false);
+    const rows = [...document.querySelectorAll('.pgp-recipient-item__email')].map((n) => n.textContent.trim());
+    expect(rows).toEqual(['friend@example.com', 'secret@example.com (Bcc)']);
+  });
+
+  it('stay labeled after a repeated key search', async () => {
+    keyDiscovery.resolveRecipients.mockImplementation(async (emails) => emails.map(missing));
+    await openPane({ to: [], bcc: ['secret@example.com'] });
+    document.querySelector('.btn-retry-key').click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(document.querySelector('.pgp-recipient-item__email').textContent).toContain('(Bcc)');
+  });
+
+  it('stop the send when one is added while encrypting', async () => {
+    await openPane();
+    whileEncrypting(() => { outlook.bcc = ['late@example.com']; });
+    await settle(compose.runForceEncryptAndSend());
+
+    expect(sendAsync).not.toHaveBeenCalled();
+    expect(status()).toMatch(/recipients changed/i);
+  });
+
+  it('stop the send when someone moves from To to Bcc while encrypting', async () => {
+    // Same addresses overall, but the message was encrypted without hiding them.
+    await openPane({ to: ['a@example.com', 'b@example.com'] });
+    whileEncrypting(() => { outlook.to = ['a@example.com']; outlook.bcc = ['b@example.com']; });
+    await settle(compose.runForceEncryptAndSend());
+
+    expect(sendAsync).not.toHaveBeenCalled();
+  });
+
+  it('stop a send retry when the existing encrypted message does not hide its recipients', async () => {
+    // isMessageEncryptedToAll() can only be true when key IDs are visible.
+    await openPane({ bcc: ['secret@example.com'], body: `<pre>${ARMOR}</pre>` });
+    await settle(compose.runForceEncryptAndSend());
+
+    expect(sendAsync).not.toHaveBeenCalled();
+    expect(status()).toMatch(/Bcc/);
   });
 });
 
