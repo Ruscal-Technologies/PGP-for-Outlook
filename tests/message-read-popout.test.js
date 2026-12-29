@@ -23,7 +23,8 @@ function installStubs() {
     focus: vi.fn(),
   };
   const windowOpen = vi.fn(() => fakeChildWindow);
-  global.window = { open: windowOpen, location: { href: 'https://example.test/MessageRead.html' } };
+  // crypto: OpenPGP.js looks for WebCrypto on window when one exists.
+  global.window = { crypto: globalThis.crypto, open: windowOpen, location: { href: 'https://example.test/MessageRead.html' } };
   return { statusEl, windowOpen, fakeChildWindow };
 }
 

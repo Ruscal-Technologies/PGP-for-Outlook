@@ -8,11 +8,15 @@
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "vendor": "node scripts/vendor-openpgp.mjs"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^4.1.11",
     "jsdom": "^25.0.1",
     "vitest": "^4.1.11"
+  },
+  "dependencies": {
+    "openpgp": "6.3.3"
   }
 }

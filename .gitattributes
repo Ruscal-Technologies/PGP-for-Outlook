@@ -3,6 +3,10 @@
 ###############################################################################
 * text=auto
 
+# Must stay byte-identical to the npm package (tests/vendored-openpgp.test.js)
+web/js/openpgp.min.mjs -text
+web/js/openpgp.min.mjs.map -text
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #
