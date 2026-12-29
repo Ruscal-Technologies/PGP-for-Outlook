@@ -120,7 +120,11 @@ const child = spawn(browser, [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
   '--remote-debugging-port=0', // lets closeBrowser() work; the port is picked at random, local only
   `--user-data-dir=${profile}`, `http://127.0.0.1:${server.address().port}/`,
-], { stdio: 'ignore' });
+], { stdio: ['ignore', 'ignore', 'pipe'] });
+let browserOutput = '';
+child.stderr.on('data', (chunk) => { browserOutput += chunk; });
+let requests = 0;
+server.on('request', () => { requests += 1; });
 child.on('error', (error) => finish({ error: `Could not start ${browser}: ${error.message}` }));
 const timer = setTimeout(() => finish({ error: `No result from ${browser} within ${TIMEOUT_MS / 1000}s` }), TIMEOUT_MS);
 
@@ -137,7 +141,7 @@ try {
 }
 
 if (result.error) {
-  console.error(result.error);
+  console.error(`${result.error}\nThe page made ${requests} requests. Browser output:\n${browserOutput.slice(-4000)}`);
   process.exitCode = 1;
 } else {
   for (const { id, actual, required } of result.failures) {
