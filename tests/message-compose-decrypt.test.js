@@ -1,3 +1,4 @@
+import { JSDOM } from 'jsdom';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { cacheSessionKey, clearSessionKey } from '../web/js/pgp/session-cache.js';
 
@@ -154,7 +155,7 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
   // Like Outlook, Text coercion returns the body without its markup.
   const getAsync = vi.fn((coercionType, cb) => cb({
     status: 'succeeded',
-    value: coercionType === 'text' ? currentBody.replace(/<[^>]+>/g, '') : currentBody,
+    value: coercionType === 'text' ? new JSDOM(currentBody).window.document.body.textContent : currentBody,
   }));
   const setAsync = vi.fn((html, _opts, cb) => { currentBody = html; cb({ status: 'succeeded' }); });
   const getAttachmentsAsync = vi.fn((_opts, cb) => cb({ status: 'succeeded', value: attachments }));
