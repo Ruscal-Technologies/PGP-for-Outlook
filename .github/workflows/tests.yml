@@ -39,7 +39,10 @@ jobs:
 
   gnupg:
     name: GnuPG check
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Ubuntu 26.04 has libgcrypt 1.12.0, which at random
+    # rejects valid Curve25519 keys with "Bad passphrase" (fixed in 1.12.1,
+    # https://dev.gnupg.org/T8080).
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
