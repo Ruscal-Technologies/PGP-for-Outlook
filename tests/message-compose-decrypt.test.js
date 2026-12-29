@@ -1,3 +1,4 @@
+import { JSDOM } from 'jsdom';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { cacheSessionKey, clearSessionKey } from '../web/js/pgp/session-cache.js';
 
@@ -36,6 +37,9 @@ vi.mock('../web/js/pgp/pgp-core.js', async (importOriginal) => {
     // doesn't need real key objects.
     readPublicKey: vi.fn(async () => ({ fake: 'own-public-key' })),
     encryptMessage: vi.fn(),
+    // Would otherwise try to parse the fake armor/keys used here; its real
+    // behavior is covered in pgp-core.test.js.
+    isMessageEncryptedToAll: vi.fn(async () => true),
   };
 });
 
@@ -148,7 +152,11 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
   // refreshComposeButtons()'s post-action re-read reflects an Encrypt/Decrypt
   // that just ran, the same as it would against a real Outlook body.
   let currentBody = bodyText;
-  const getAsync = vi.fn((_coercionType, cb) => cb({ status: 'succeeded', value: currentBody }));
+  // Like Outlook, Text coercion returns the body without its markup.
+  const getAsync = vi.fn((coercionType, cb) => cb({
+    status: 'succeeded',
+    value: coercionType === 'text' ? new JSDOM(currentBody).window.document.body.textContent : currentBody,
+  }));
   const setAsync = vi.fn((html, _opts, cb) => { currentBody = html; cb({ status: 'succeeded' }); });
   const getAttachmentsAsync = vi.fn((_opts, cb) => cb({ status: 'succeeded', value: attachments }));
   // loadRecipients() polls item.to/item.cc via getRecipientsAsync() until two
@@ -156,6 +164,7 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
   // satisfies that on the first poll.
   const to = { getAsync: vi.fn((cb) => cb({ status: 'succeeded', value: recipients })) };
   const cc = { getAsync: vi.fn((cb) => cb({ status: 'succeeded', value: [] })) };
+  const bcc = { getAsync: vi.fn((cb) => cb({ status: 'succeeded', value: [] })) };
 
   global.Office = {
     onReady: () => {},
@@ -164,7 +173,7 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
     context: {
       mailbox: {
         userProfile: { emailAddress: 'me@example.com' },
-        item: { body: { getAsync, setAsync }, getAttachmentsAsync, to, cc },
+        item: { body: { getAsync, setAsync }, getAttachmentsAsync, to, cc, bcc },
       },
       requirements: { isSetSupported: () => true },
     },
@@ -1118,8 +1127,9 @@ describe('runForceEncryptAndSend', () => {
     expect(encryptBtn.disabled).toBe(true);
 
     // Advance past the 2s wait-loop retry, which now finds the key and lets
-    // the flow proceed into its own handleEncrypt()/sendAsync() call.
-    await vi.advanceTimersByTimeAsync(2500);
+    // the flow proceed into its own encrypt, pre-send recheck (which polls
+    // recipients once more), and sendAsync() call.
+    await vi.advanceTimersByTimeAsync(3000);
     await runPromise;
 
     expect(pgpCore.encryptMessage).toHaveBeenCalledTimes(1);

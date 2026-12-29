@@ -15,6 +15,7 @@ import {
   stripPgpExtension,
   applyDecryptedExtensionPrefix,
   detectPgpContent,
+  isMessageEncryptedToAll,
   base64ToUint8Array,
   uint8ArrayToBase64,
 } from '../web/js/pgp/pgp-core.js';
@@ -403,5 +404,51 @@ describe('legacy DSA + ElGamal key support', () => {
     const unlockedAugmented = await unlockPrivateKey(armoredPrivate, LEGACY_PASSPHRASE);
     const { data } = await decryptMessage(armored, unlockedAugmented);
     expect(data).toBe('hello modern subkey');
+  }, 15000);
+});
+
+describe('isMessageEncryptedToAll', () => {
+  it('is true only when every key can decrypt the message', async () => {
+    const [aliceKey, bobKey] = await Promise.all([readPublicKey(alice.publicKey), readPublicKey(bob.publicKey)]);
+    const toAlice = await encryptMessage('hi', [aliceKey]);
+    const toBoth = await encryptMessage('hi', [aliceKey, bobKey]);
+
+    expect(await isMessageEncryptedToAll(toBoth, [aliceKey, bobKey])).toBe(true);
+    expect(await isMessageEncryptedToAll(toBoth, [aliceKey])).toBe(true);
+    expect(await isMessageEncryptedToAll(toAlice, [aliceKey, bobKey])).toBe(false);
+  });
+
+  it('is false for an empty key list or unreadable armor, rather than throwing', async () => {
+    const aliceKey = await readPublicKey(alice.publicKey);
+    expect(await isMessageEncryptedToAll(await encryptMessage('hi', [aliceKey]), [])).toBe(false);
+    expect(await isMessageEncryptedToAll('not armor', [aliceKey])).toBe(false);
+  });
+});
+
+describe('hideRecipients', () => {
+  const keyIds = async (armoredMessage) =>
+    (await openpgp.readMessage({ armoredMessage })).getEncryptionKeyIDs().map((id) => id.toHex());
+
+  // Covers the legacy key too: it goes through a separate retry path, and
+  // recipients must be able to find their key among mixed algorithms.
+  it('leaves no key IDs in messages or attachments, and every recipient can still decrypt', async () => {
+    const keys = await Promise.all([alice.publicKey, bob.publicKey, LEGACY_PUBLIC_KEY].map(readPublicKey));
+    const message = await encryptMessage('hi', keys, null, { hideRecipients: true });
+    const attachment = await encryptAttachment(new Uint8Array([1, 2]), 'a.bin', keys, null, { hideRecipients: true });
+
+    for (const armored of [message, attachment]) {
+      expect(await keyIds(armored)).toEqual(Array(3).fill('0'.repeat(16)));
+    }
+    for (const [armoredKey, passphrase] of [
+      [alice.privateKey, 'correct horse battery staple'],
+      [bob.privateKey, 'hunter2 hunter2 hunter2'],
+      [LEGACY_PRIVATE_KEY, LEGACY_PASSPHRASE],
+    ]) {
+      const key = await unlockPrivateKey(armoredKey, passphrase);
+      expect((await decryptMessage(message, key)).data).toBe('hi');
+      expect(Array.from((await decryptAttachment(attachment, key)).data)).toEqual([1, 2]);
+    }
+    // Nobody can be confirmed from a message that hides its recipients.
+    expect(await isMessageEncryptedToAll(message, [keys[0]])).toBe(false);
   }, 15000);
 });

@@ -413,11 +413,14 @@ export async function addModernSubkeys(armoredPrivateKey, passphrase) {
  * @param {string}             text               - Plaintext message body
  * @param {openpgp.Key[]}      recipientPublicKeys - Parsed public key objects
  * @param {openpgp.PrivateKey} [signingKey]        - Unlocked private key for signing (optional)
+ * @param {{hideRecipients?: boolean}} [options]  - hideRecipients blanks the
+ *   key IDs of ALL recipients, so that To/Cc recipients can't identify a Bcc
+ *   recipient from the message. The number of keys is still visible.
  * @returns {Promise<string>} Armored PGP message ("-----BEGIN PGP MESSAGE-----")
  */
-export async function encryptMessage(text, recipientPublicKeys, signingKey = null) {
+export async function encryptMessage(text, recipientPublicKeys, signingKey = null, { hideRecipients = false } = {}) {
   const message = await openpgp.createMessage({ text });
-  const options = { message, encryptionKeys: recipientPublicKeys, config: COMPRESSION_CONFIG };
+  const options = { message, encryptionKeys: recipientPublicKeys, wildcard: hideRecipients, config: COMPRESSION_CONFIG };
   if (signingKey) options.signingKeys = signingKey;
 
   try {
@@ -537,12 +540,16 @@ export async function verifyCleartextMessage(armoredCleartextMessage, verificati
  * @param {string}             filename           - Original filename (stored in PGP packet)
  * @param {openpgp.Key[]}      recipientPublicKeys
  * @param {openpgp.PrivateKey} [signingKey]       - Optional signing key
+ * @param {{hideRecipients?: boolean}} [options]  - hideRecipients blanks the
+ *   key IDs of ALL recipients, so that To/Cc recipients can't identify a Bcc
+ *   recipient from the message. The number of keys is still visible.
  * @returns {Promise<string>} Armored PGP message
  */
-export async function encryptAttachment(data, filename, recipientPublicKeys, signingKey = null) {
+export async function encryptAttachment(data, filename, recipientPublicKeys, signingKey = null, { hideRecipients = false } = {}) {
   const options = {
     message: await openpgp.createMessage({ binary: data, filename }),
     encryptionKeys: recipientPublicKeys,
+    wildcard: hideRecipients,
     format: 'armored',
     config: COMPRESSION_CONFIG,
   };
@@ -711,4 +718,26 @@ export function uint8ArrayToBase64(bytes) {
     binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK_SIZE));
   }
   return btoa(binary);
+}
+
+/**
+ * Check whether an encrypted message can be decrypted by the holder of every
+ * one of the given keys, by comparing the key IDs it is addressed to. Needs no
+ * private key and decrypts nothing. Unreadable armor or an empty key list
+ * returns false, so callers deciding whether to send fail closed. So does a
+ * message encrypted with hideRecipients, which has no key IDs to compare.
+ *
+ * @param {string} armoredMessage
+ * @param {openpgp.Key[]} keys
+ * @returns {Promise<boolean>}
+ */
+export async function isMessageEncryptedToAll(armoredMessage, keys) {
+  if (keys.length === 0) return false;
+  try {
+    const message = await openpgp.readMessage({ armoredMessage });
+    const addressedTo = new Set(message.getEncryptionKeyIDs().map(id => id.toHex()));
+    return keys.every(key => key.getKeyIDs().some(id => addressedTo.has(id.toHex())));
+  } catch {
+    return false;
+  }
 }
