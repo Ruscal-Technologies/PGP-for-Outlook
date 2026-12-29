@@ -97,7 +97,7 @@ npm test
 
 `tests/vendored-openpgp.test.js` fails if the served copy differs from the installed package, so **a Dependabot PR for `openpgp` needs `npm run vendor` run on its branch before merging**. Never edit or reformat the copied files; `.gitattributes` keeps their line endings intact.
 
-OpenPGP.js v6 is stricter than v5 about keys users already have. `pgp-core.js` deliberately keeps accepting keys without key flags, and signatures and encryption using the modern subkeys of a DSA key upgraded with "Add Modern Subkeys"; signatures made by a DSA key itself stay rejected. `tests/pgp-core-old-keys.test.js` covers this. Check it, and the release notes, before any major upgrade.
+OpenPGP.js v6 is stricter than v5 about keys users already have. `pgp-core.js` deliberately keeps accepting keys without key flags, and signatures and encryption using the modern subkeys of a weak (DSA or RSA-1024) key upgraded with "Add Modern Subkeys"; signatures made by the weak key itself stay rejected. `tests/pgp-core-old-keys.test.js` covers this. Check it, and the release notes, before any major upgrade.
 
 Message and attachment encryption also enable DEFLATE compression (`config.preferredCompressionAlgorithm`) to shrink the armored payload. This is a soft opt-in: OpenPGP.js only compresses when every recipient key's self-signature advertises support for it, silently falling back to uncompressed otherwise — so it's safe for legacy/stripped keys. Decompression is fully automatic on the decrypt side (the packet carries its own algorithm ID); no decrypt-side code or config is needed.
 

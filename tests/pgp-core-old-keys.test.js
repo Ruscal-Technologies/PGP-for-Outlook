@@ -112,6 +112,47 @@ describe('DSA key upgraded with "Add Modern Subkeys"', () => {
   });
 });
 
+describe('RSA-1024 key', () => {
+  const make = async () => {
+    const { privateKey } = await openpgp.generateKey({
+      type: 'rsa', rsaBits: 1024, userIDs: [{ name: 'Old', email: 'old@example.com' }],
+      passphrase: PASSPHRASE, format: 'armored', config: { minRSABits: 1024 },
+    });
+    return privateKey;
+  };
+  const load = async (armoredPrivate) => {
+    const privateKey = await unlockPrivateKey(armoredPrivate, PASSPHRASE);
+    return { privateKey, publicKey: privateKey.toPublic() };
+  };
+  const keyUsed = async (armoredMessage, publicKey) => {
+    const [id] = (await openpgp.readMessage({ armoredMessage })).getEncryptionKeyIDs();
+    return publicKey.getKeys(id)[0].getAlgorithmInfo().algorithm;
+  };
+
+  it('works through its modern subkeys once upgraded', async () => {
+    const { privateKey, publicKey } = await load((await addModernSubkeys(await make(), PASSPHRASE)).armoredPrivate);
+    expect(await hasWeakEncryptionKey([publicKey])).toBe(false);
+
+    const armored = await encryptMessage('hi', [publicKey], privateKey);
+    expect(await keyUsed(armored, publicKey)).toBe('ecdh');
+    const { data, signatureResult } = await decryptMessage(armored, privateKey, [publicKey]);
+    expect(data).toBe('hi');
+    expect(signatureResult.valid).toBe(true);
+
+    const attachment = await encryptAttachment(new Uint8Array([1, 2]), 'a.bin', [publicKey], privateKey);
+    expect(Array.from((await decryptAttachment(attachment, privateKey)).data)).toEqual([1, 2]);
+  });
+
+  it('is still refused without modern subkeys, even alongside an upgraded one', async () => {
+    const plain = await load(await make());
+    const upgraded = await load((await addModernSubkeys(await make(), PASSPHRASE)).armoredPrivate);
+    expect(await hasWeakEncryptionKey([plain.publicKey])).toBe(true);
+    await expect(encryptMessage('hi', [plain.publicKey])).rejects.toThrow('too weak');
+    await expect(encryptMessage('hi', [upgraded.publicKey, plain.publicKey])).rejects.toThrow('too weak');
+    await expect(encryptMessage('hi', [upgraded.publicKey], plain.privateKey)).rejects.toThrow('too weak');
+  });
+});
+
 it('a signature made by a DSA key itself is still not accepted', async () => {
   const publicKey = await readPublicKey(LEGACY_PUBLIC_KEY);
   const privateKey = await unlockPrivateKey(LEGACY_PRIVATE_KEY, LEGACY_PASSPHRASE);

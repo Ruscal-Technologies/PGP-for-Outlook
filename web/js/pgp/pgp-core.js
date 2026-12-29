@@ -105,29 +105,55 @@ function _buildLegacyKeyReadConfig() {
   return { rejectHashAlgorithms: rejectHashes, rejectPublicKeyAlgorithms: rejectPK };
 }
 
-/**
- * Config that tolerates a DSA PRIMARY key, for keys upgraded by
- * addModernSubkeys(). v6 also checks the primary key's algorithm when one of
- * its subkeys is used, which would reject those keys' modern subkeys. ElGamal
- * and SHA-1 stay rejected. DSA itself is allowed too, so only use this where
- * the subkey doing the work is known, or checked, to be a modern one.
- */
-function _buildDsaPrimaryConfig() {
-  const rejectPK = new Set(openpgp.config.rejectPublicKeyAlgorithms);
-  rejectPK.delete(openpgp.enums.publicKey.dsa);
-  return { rejectPublicKeyAlgorithms: rejectPK };
+/** True for a key packet too weak to use itself: DSA, ElGamal or short RSA. */
+function _isWeakPacket(key) {
+  const { algorithm, bits } = key.getAlgorithmInfo();
+  return algorithm === 'dsa' || algorithm === 'elgamal' ||
+    (algorithm.startsWith('rsa') && bits < openpgp.config.minRSABits);
 }
 
 /**
- * If the signature was made by a modern subkey of a DSA primary key, returns
- * that key; otherwise null. A signature by the DSA key itself never qualifies.
+ * Config that tolerates a weak PRIMARY key (DSA or short RSA), for keys
+ * upgraded by addModernSubkeys(). v6 also checks the primary key when one of
+ * its subkeys is used, which would reject those keys' modern subkeys. ElGamal
+ * and SHA-1 stay rejected. This also permits the weak key itself, so callers
+ * must check with _isWeakPacket() that the key doing the work is a modern one.
+ */
+function _buildWeakPrimaryConfig() {
+  const rejectPK = new Set(openpgp.config.rejectPublicKeyAlgorithms);
+  rejectPK.delete(openpgp.enums.publicKey.dsa);
+  return { rejectPublicKeyAlgorithms: rejectPK, minRSABits: 0 };
+}
+
+/**
+ * If the signature was made by a modern subkey of a weak primary key, returns
+ * that key; otherwise null. A signature by the weak key itself never qualifies.
  */
 function _findUpgradedSigner(signature, verificationKeys) {
-  const isDsa = k => k.getAlgorithmInfo().algorithm === 'dsa';
   return verificationKeys.find((key) => {
     const [signer] = key.getKeys(signature.keyID);
-    return signer && isDsa(key) && !isDsa(signer);
+    return signer && _isWeakPacket(key) && !_isWeakPacket(signer);
   }) ?? null;
+}
+
+/**
+ * Config for retrying an encryption that the strict defaults refused. Legacy
+ * DSA/ElGamal/SHA-1 keys are allowed. Short RSA is allowed only if no short
+ * RSA key would do any of the work, i.e. it is just the primary key of keys
+ * that have modern subkeys; otherwise the retry fails as the first try did.
+ */
+async function _buildEncryptRetryConfig(encryptionKeys, signingKey) {
+  const config = { ..._buildLegacyKeyReadConfig(), ...COMPRESSION_CONFIG };
+  const relaxed = { ...openpgp.config, ...config, minRSABits: 0 };
+  const isShortRsa = k => k.getAlgorithmInfo().algorithm.startsWith('rsa') && _isWeakPacket(k);
+  try {
+    const used = await Promise.all([
+      ...encryptionKeys.map(k => k.getEncryptionKey(undefined, undefined, undefined, relaxed)),
+      ...(signingKey ? [signingKey.getSigningKey(undefined, undefined, undefined, relaxed)] : []),
+    ]);
+    if (!used.some(isShortRsa)) config.minRSABits = 0;
+  } catch { /* unusable for another reason; let the retry report it */ }
+  return config;
 }
 
 /**
@@ -471,7 +497,7 @@ export async function encryptMessage(text, recipientPublicKeys, signingKey = nul
     // original strict-config parse.  Re-reading via readKey() with the legacy config
     // produces a clean Key object whose lazy validation will use the permissive config.
     if (_isWeakKeyError(err) || _isLegacySelfSigError(err)) {
-      const config = { ..._buildLegacyKeyReadConfig(), ...COMPRESSION_CONFIG };
+      const config = await _buildEncryptRetryConfig(recipientPublicKeys, signingKey);
       const reparsedKeys = await Promise.all(
         recipientPublicKeys.map(k => openpgp.readKey({ armoredKey: k.armor(), config }))
       );
@@ -538,7 +564,7 @@ export async function decryptMessage(armoredMessage, decryptionKey, verification
           ...decryptOptions,
           message: await openpgp.readMessage({ armoredMessage }),
           verificationKeys: signer,
-          config: _buildDsaPrimaryConfig(),
+          config: _buildWeakPrimaryConfig(),
         });
         await result.signatures[0].verified;
       }
@@ -572,7 +598,7 @@ export async function verifyCleartextMessage(armoredCleartextMessage, verificati
     if (!signer) return result;
     result.signatures[0].verified.catch(() => {}); // replaced by the result below
     return await openpgp.verify({
-      message: cleartextMessage, verificationKeys: signer, config: _buildDsaPrimaryConfig(),
+      message: cleartextMessage, verificationKeys: signer, config: _buildWeakPrimaryConfig(),
     });
   } catch (err) {
     if (!_isLegacySelfSigError(err)) throw err;
@@ -612,7 +638,7 @@ export async function encryptAttachment(data, filename, recipientPublicKeys, sig
     return await openpgp.encrypt(options);
   } catch (err) {
     if (_isWeakKeyError(err) || _isLegacySelfSigError(err)) {
-      const config = { ..._buildLegacyKeyReadConfig(), ...COMPRESSION_CONFIG };
+      const config = await _buildEncryptRetryConfig(recipientPublicKeys, signingKey);
       const reparsedKeys = await Promise.all(
         recipientPublicKeys.map(k => openpgp.readKey({ armoredKey: k.armor(), config }))
       );
@@ -637,11 +663,11 @@ export async function hasWeakEncryptionKey(keys) {
       await key.getEncryptionKey();
     } catch (err) {
       if (!_isWeakKeyError(err)) continue;
-      // An upgraded DSA key fails because of its primary key, but would be
+      // An upgraded key fails because of its primary key, but would be
       // encrypted to with its modern subkey, so it is not weak.
-      const config = { ...openpgp.config, ..._buildDsaPrimaryConfig() };
+      const config = { ...openpgp.config, ..._buildWeakPrimaryConfig() };
       const usable = await key.getEncryptionKey(undefined, undefined, undefined, config).catch(() => null);
-      if (!usable) return true;
+      if (!usable || _isWeakPacket(usable)) return true;
     }
   }
   return false;
