@@ -36,6 +36,9 @@ vi.mock('../web/js/pgp/pgp-core.js', async (importOriginal) => {
     // doesn't need real key objects.
     readPublicKey: vi.fn(async () => ({ fake: 'own-public-key' })),
     encryptMessage: vi.fn(),
+    // Would otherwise try to parse the fake armor/keys used here; its real
+    // behavior is covered in pgp-core.test.js.
+    isMessageEncryptedToAll: vi.fn(async () => true),
   };
 });
 
@@ -148,7 +151,11 @@ function installStubs({ bodyText = '', attachments = [], recipients = [] } = {})
   // refreshComposeButtons()'s post-action re-read reflects an Encrypt/Decrypt
   // that just ran, the same as it would against a real Outlook body.
   let currentBody = bodyText;
-  const getAsync = vi.fn((_coercionType, cb) => cb({ status: 'succeeded', value: currentBody }));
+  // Like Outlook, Text coercion returns the body without its markup.
+  const getAsync = vi.fn((coercionType, cb) => cb({
+    status: 'succeeded',
+    value: coercionType === 'text' ? currentBody.replace(/<[^>]+>/g, '') : currentBody,
+  }));
   const setAsync = vi.fn((html, _opts, cb) => { currentBody = html; cb({ status: 'succeeded' }); });
   const getAttachmentsAsync = vi.fn((_opts, cb) => cb({ status: 'succeeded', value: attachments }));
   // loadRecipients() polls item.to/item.cc via getRecipientsAsync() until two
@@ -1118,8 +1125,9 @@ describe('runForceEncryptAndSend', () => {
     expect(encryptBtn.disabled).toBe(true);
 
     // Advance past the 2s wait-loop retry, which now finds the key and lets
-    // the flow proceed into its own handleEncrypt()/sendAsync() call.
-    await vi.advanceTimersByTimeAsync(2500);
+    // the flow proceed into its own encrypt, pre-send recheck (which polls
+    // recipients once more), and sendAsync() call.
+    await vi.advanceTimersByTimeAsync(3000);
     await runPromise;
 
     expect(pgpCore.encryptMessage).toHaveBeenCalledTimes(1);

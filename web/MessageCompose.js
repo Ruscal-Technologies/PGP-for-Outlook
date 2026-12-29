@@ -43,7 +43,7 @@ import {
   decryptMessage, decryptAttachment,
   hasWeakEncryptionKey,
   base64ToUint8Array, uint8ArrayToBase64, stripPgpExtension,
-  detectPgpContent,
+  detectPgpContent, isMessageEncryptedToAll,
 } from './js/pgp/pgp-core.js';
 import { hasKeyPair, getPrivateKey, getPublicKey, getSignDefault, getAutoEncryptDefault, getAutoSendDefault, hasAcknowledgedWarning, saveAcknowledgedWarning } from './js/pgp/key-storage.js';
 import {
@@ -233,7 +233,14 @@ async function loadRecipients() {
   }
 
   const emails = all.map(r => r.emailAddress);
-  _recipientResults = await resolveRecipients(emails);
+  const fresh = await resolveRecipients(emails);
+  // A pasted key exists only in _recipientResults, so key discovery can never
+  // find it again. Carry it over here, in the one place that replaces the
+  // list, so no caller can drop it. Limited to pasted keys: a discovered key
+  // that has since disappeared should not be kept. Read after the await, so a
+  // key pasted while the lookup was running also survives.
+  _recipientResults = mergePreservingManuallyResolvedKeys(
+    fresh, _recipientResults.filter(r => r.source === 'Pasted'));
 
   renderRecipientList();
   updateEncryptButton();
@@ -493,12 +500,40 @@ function promptPassphrase(message = 'Your private key passphrase is required to 
 // ── Core encrypt flow ─────────────────────────────────────────────────────────
 
 /**
+ * What a runEncrypt() call did. Only ALREADY_ENCRYPTED may be treated as a
+ * request to retry a send: FAILED can leave an armored body next to
+ * attachments that are still unencrypted.
+ */
+const EncryptOutcome = Object.freeze({
+  ENCRYPTED: 'encrypted',
+  ALREADY_ENCRYPTED: 'already-encrypted',
+  FAILED: 'failed',
+  SKIPPED: 'skipped',
+});
+
+/**
  * @returns {Promise<boolean>} true only if THIS invocation actually
  *   encrypted the message successfully -- never inferred by a caller from
  *   ambient UI state (e.g. the status bar's CSS class), which could reflect
  *   a completely different invocation (see the in-flight guard below).
  */
 async function handleEncrypt() {
+  return (await runEncrypt()).outcome === EncryptOutcome.ENCRYPTED;
+}
+
+/**
+ * @typedef {object} EncryptedState  What the message looked like as encrypted.
+ * @property {string[]} emails       Recipients it was encrypted to.
+ * @property {number} pgpCount       Encrypted attachments it should now have.
+ * @property {string[]} plainNames   Inline attachments the user chose to leave as they are.
+ */
+
+/**
+ * The encrypt flow itself. Callers that go on to send need more than
+ * handleEncrypt()'s boolean: why it stopped, and what exactly was encrypted.
+ * @returns {Promise<{outcome: string, state?: EncryptedState}>}
+ */
+async function runEncrypt() {
   // Guard against two concurrent runs -- e.g. a manual click landing during
   // the gap between handleAutoEncrypt()'s own pre-check and its call into
   // this function, or a rapid double-click before btn-encrypt disables.
@@ -506,7 +541,7 @@ async function handleEncrypt() {
   // critically, this invocation reports it did NOT succeed, since it did
   // nothing; a caller must never infer success from some *other*
   // invocation's status-bar write that happens to still be visible.
-  if (_encryptInFlight) return false;
+  if (_encryptInFlight) return { outcome: EncryptOutcome.SKIPPED };
   _encryptInFlight = true;
 
   clearStatus();
@@ -569,6 +604,7 @@ async function handleEncrypt() {
     //    — company keys if enabled
     const ownPublicKey = await readPublicKey(getPublicKey());
     const recipientKeys = _recipientResults.map(r => r.key).filter(Boolean);
+    const emails = _recipientResults.map(r => r.email);
 
     const includeCompanyKey = isCompanyKeyEnabled() && el('company-key-toggle').checked;
     const companyKeyObjects = includeCompanyKey ? _companyKeys.map(ck => ck.key) : [];
@@ -602,7 +638,7 @@ async function handleEncrypt() {
       showStatus('Message appears to already be PGP-encrypted.', 'warning');
       btn.disabled = false;
       spinner.classList.add('pgp-hidden');
-      return false;
+      return { outcome: EncryptOutcome.ALREADY_ENCRYPTED };
     }
 
     // Warn if the message body contains inline images (e.g. embedded images).
@@ -635,6 +671,10 @@ async function handleEncrypt() {
       }
     }
 
+    // Anything still inline here was explicitly accepted ("Continue") above.
+    const plainNames = _inlineAttachments.map(a => a.name);
+    let pgpCount = 0;
+
     const encryptedBody = await encryptMessage(bodyHtml, allEncryptionKeys, signingKey);
 
     // The outer body is plain-text PGP armor — recipients without the add-in
@@ -651,12 +691,12 @@ async function handleEncrypt() {
         await removeAllAttachments();
       } else {
         showStatus('Encrypting attachments…', 'info');
-        await encryptAttachments(allEncryptionKeys, signingKey);
+        pgpCount = await encryptAttachments(allEncryptionKeys, signingKey);
       }
     }
 
     showStatus('✓ Message encrypted. Click Send when ready.', 'success');
-    return true;
+    return { outcome: EncryptOutcome.ENCRYPTED, state: { emails, pgpCount, plainNames } };
 
   } catch (e) {
     if (e.message === 'Cancelled by user.') {
@@ -665,7 +705,7 @@ async function handleEncrypt() {
       showStatus(`Encryption failed: ${e.message}`, 'error');
       console.error(e);
     }
-    return false;
+    return { outcome: EncryptOutcome.FAILED };
   } finally {
     spinner.classList.add('pgp-hidden');
     try {
@@ -805,18 +845,114 @@ async function handleAutoEncrypt() {
     return;
   }
 
-  // Gate on handleEncrypt()'s own return value, not on ambient status-bar
+  // Gate on runEncrypt()'s own outcome, not on ambient status-bar
   // state (e.g. classList.contains('pgp-alert--success')) -- if this call
   // is skipped by the in-flight guard because a manual click already owns
   // handleEncrypt() at this moment, the status bar could still be showing a
-  // stale success from a completely unrelated invocation. A false/undefined
-  // return here means THIS invocation performed no encryption, regardless
+  // stale success from a completely unrelated invocation. Any other
+  // outcome here means THIS invocation performed no encryption, regardless
   // of what the status bar currently displays.
-  const encrypted = await handleEncrypt();
+  const { outcome, state } = await runEncrypt();
 
-  if (encrypted) {
-    await maybeAutoSend();
+  if (outcome === EncryptOutcome.ENCRYPTED) {
+    await maybeAutoSend(state);
   }
+}
+
+// ── Pre-send checks ───────────────────────────────────────────────────────────
+//
+// Outlook leaves To/Cc, attachments and the body editable while this pane is
+// encrypting, and Office.js has no way to lock them. So everything is read back
+// immediately before an automatic send. Each check returns a description of the
+// problem, or null when it is safe to send; anything unreadable is a problem.
+
+/**
+ * The body must be one armor block and nothing else. detectPgpContent() also
+ * matches a plaintext reply above a quoted encrypted message, which must never
+ * be sent as though it were encrypted.
+ */
+function isEntirelyArmored(bodyText) {
+  const text = bodyText.trim();
+  return /^-----BEGIN PGP MESSAGE-----[\s\S]*-----END PGP MESSAGE-----$/.test(text) &&
+    text.lastIndexOf('-----BEGIN PGP MESSAGE-----') === 0;
+}
+
+/** Reads the live attachment list; unlike loadAttachments(), rejects on failure. */
+function readAttachmentsAsync() {
+  return new Promise((resolve, reject) => {
+    Office.context.mailbox.item.getAttachmentsAsync({}, (result) => {
+      if (result.status === Office.AsyncResultStatus.Succeeded) resolve(result.value);
+      else reject(new Error(result.error.message));
+    });
+  });
+}
+
+/** Names of attachments that are not encrypted, less one per allowed name. */
+function findPlainAttachments(attachments, allowedNames = []) {
+  const allowed = [...allowedNames];
+  return attachments.map(a => a.name).filter((name) => {
+    if (/\.pgp$/i.test(name)) return false;
+    const idx = allowed.indexOf(name);
+    if (idx === -1) return true;
+    allowed.splice(idx, 1);
+    return false;
+  });
+}
+
+/** For a message this pane just encrypted. @param {EncryptedState} state */
+async function findChangeSinceEncryption(state) {
+  const item = Office.context.mailbox.item;
+  const [to, cc, attachments, bodyText] = await Promise.all([
+    getRecipientsAsync(item.to),
+    getRecipientsAsync(item.cc),
+    readAttachmentsAsync(),
+    getBodyAsync(Office.CoercionType.Text),
+  ]);
+
+  const normalize = emails => emails.map(e => e.toLowerCase()).sort().join('\n');
+  if (normalize([...to, ...cc].map(r => r.emailAddress)) !== normalize(state.emails)) {
+    return 'the recipients changed during encryption';
+  }
+  const plain = findPlainAttachments(attachments, state.plainNames);
+  if (plain.length > 0) return `these attachments are not encrypted: ${plain.join(', ')}`;
+  if (attachments.filter(a => /\.pgp$/i.test(a.name)).length !== state.pgpCount) {
+    return 'the attachments changed during encryption';
+  }
+  if (!isEntirelyArmored(bodyText)) return 'the message body changed during encryption';
+  return null;
+}
+
+/** For a message that was already encrypted when this pane got to it. */
+async function findProblemWithEncryptedMessage() {
+  const [attachments, bodyText] = await Promise.all([
+    readAttachmentsAsync(),
+    getBodyAsync(Office.CoercionType.Text),
+  ]);
+
+  if (!isEntirelyArmored(bodyText)) return 'the message contains text that is not encrypted';
+  const plain = findPlainAttachments(attachments);
+  if (plain.length > 0) return `these attachments are not encrypted: ${plain.join(', ')}`;
+  // _recipientResults was refreshed by the runEncrypt() call just before this.
+  if (!await isMessageEncryptedToAll(bodyText, _recipientResults.map(r => r.key))) {
+    return 'it is not encrypted for all of the current recipients';
+  }
+  return null;
+}
+
+/** Runs a check; if it finds a problem, shows it and returns true. */
+async function stopIfUnsafeToSend(actionLabel, findProblem) {
+  let problem;
+  try {
+    problem = await findProblem();
+  } catch (e) {
+    problem = `the message could not be checked (${e.message})`;
+  }
+  if (!problem) return false;
+  showStatus(
+    `${actionLabel} stopped — ${problem}. Nothing was sent. Review the message, then use Decrypt (if shown) and encrypt it again.`,
+    'error'
+  );
+  return true;
 }
 
 /**
@@ -852,9 +988,10 @@ function performSend(actionLabel = 'Automatic send') {
  * since roaming settings sync across devices and a preference enabled on a
  * 1.15-capable host could be read back on one that isn't.
  */
-async function maybeAutoSend() {
+async function maybeAutoSend(state) {
   const has115 = Office.context.requirements.isSetSupported('Mailbox', '1.15');
   if (!has115 || !getAutoSendDefault()) return;
+  if (await stopIfUnsafeToSend('Automatic send', () => findChangeSinceEncryption(state))) return;
   await performSend();
 }
 
@@ -949,10 +1086,14 @@ async function runForceEncryptAndSend() {
       return;
     }
 
-    const encrypted = await handleEncrypt();
-    if (!encrypted) {
-      // handleEncrypt() also returns false when the body is ALREADY
-      // PGP-armored (e.g. a previous Encrypt & Send attempt encrypted
+    const { outcome, state } = await runEncrypt();
+    let findProblem = () => findChangeSinceEncryption(state);
+    if (outcome !== EncryptOutcome.ENCRYPTED) {
+      // A failed run already showed why, and must never be sent: it can leave
+      // an armored body beside attachments that are still unencrypted.
+      if (outcome !== EncryptOutcome.ALREADY_ENCRYPTED) return;
+
+      // The body was ALREADY PGP-armored (e.g. a previous Encrypt & Send attempt encrypted
       // successfully but its own performSend() then failed, or the user
       // separately clicked the ordinary Encrypt button first). In that
       // case, clicking "Encrypt & Send" again is almost certainly a retry
@@ -960,8 +1101,13 @@ async function runForceEncryptAndSend() {
       // sending the already-armored body instead of stopping with only
       // handleEncrypt()'s generic "already encrypted" warning and no way
       // to retry short of using Outlook's own Send button.
-      const bodyText = await getBodyAsync(Office.CoercionType.Text).catch(() => '');
-      if (detectPgpContent(bodyText) !== 'encrypted') return;
+      // That earlier encrypt may have run in another pane session, so the
+      // message itself has to show that it is complete.
+      findProblem = findProblemWithEncryptedMessage;
+    }
+
+    if (await stopIfUnsafeToSend('Send', findProblem)) return;
+    if (outcome === EncryptOutcome.ALREADY_ENCRYPTED) {
       showStatus('Message was already encrypted — sending now.', 'info');
     }
 
@@ -1346,6 +1492,7 @@ async function removeAllAttachments() {
 
 async function encryptAttachments(encryptionKeys, signingKey) {
   const item = Office.context.mailbox.item;
+  let encryptedCount = 0;
 
   for (const att of _attachments) {
     // Read attachment content (requires Mailbox 1.8)
@@ -1388,18 +1535,19 @@ async function encryptAttachments(encryptionKeys, signingKey) {
       signingKey
     );
 
-    // Remove the original
-    await removeAttachmentAsync(item, att.id);
-
-    // Add the encrypted version
+    // Add the encrypted version BEFORE removing the original (same order as
+    // handleDecrypt()): if the add fails, the user still has their file.
     const encryptedBase64 = btoa(armoredEncrypted);
     await addAttachmentFromBase64Async(item, encryptedBase64, encryptedName);
+    await removeAttachmentAsync(item, att.id);
+    encryptedCount++;
   }
 
   // Refresh attachment list display
   _attachments = [];
   _inlineAttachments = [];
   await loadAttachments();
+  return encryptedCount;
 }
 
 function getAttachmentContentAsync(item, attachmentId) {

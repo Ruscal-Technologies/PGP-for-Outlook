@@ -712,3 +712,24 @@ export function uint8ArrayToBase64(bytes) {
   }
   return btoa(binary);
 }
+
+/**
+ * Check whether an encrypted message can be decrypted by the holder of every
+ * one of the given keys, by comparing the key IDs it is addressed to. Needs no
+ * private key and decrypts nothing. Unreadable armor or an empty key list
+ * returns false, so callers deciding whether to send fail closed.
+ *
+ * @param {string} armoredMessage
+ * @param {openpgp.Key[]} keys
+ * @returns {Promise<boolean>}
+ */
+export async function isMessageEncryptedToAll(armoredMessage, keys) {
+  if (keys.length === 0) return false;
+  try {
+    const message = await openpgp.readMessage({ armoredMessage });
+    const addressedTo = new Set(message.getEncryptionKeyIDs().map(id => id.toHex()));
+    return keys.every(key => key.getKeyIDs().some(id => addressedTo.has(id.toHex())));
+  } catch {
+    return false;
+  }
+}

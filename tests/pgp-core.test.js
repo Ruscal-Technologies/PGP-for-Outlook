@@ -15,6 +15,7 @@ import {
   stripPgpExtension,
   applyDecryptedExtensionPrefix,
   detectPgpContent,
+  isMessageEncryptedToAll,
   base64ToUint8Array,
   uint8ArrayToBase64,
 } from '../web/js/pgp/pgp-core.js';
@@ -404,4 +405,22 @@ describe('legacy DSA + ElGamal key support', () => {
     const { data } = await decryptMessage(armored, unlockedAugmented);
     expect(data).toBe('hello modern subkey');
   }, 15000);
+});
+
+describe('isMessageEncryptedToAll', () => {
+  it('is true only when every key can decrypt the message', async () => {
+    const [aliceKey, bobKey] = await Promise.all([readPublicKey(alice.publicKey), readPublicKey(bob.publicKey)]);
+    const toAlice = await encryptMessage('hi', [aliceKey]);
+    const toBoth = await encryptMessage('hi', [aliceKey, bobKey]);
+
+    expect(await isMessageEncryptedToAll(toBoth, [aliceKey, bobKey])).toBe(true);
+    expect(await isMessageEncryptedToAll(toBoth, [aliceKey])).toBe(true);
+    expect(await isMessageEncryptedToAll(toAlice, [aliceKey, bobKey])).toBe(false);
+  });
+
+  it('is false for an empty key list or unreadable armor, rather than throwing', async () => {
+    const aliceKey = await readPublicKey(alice.publicKey);
+    expect(await isMessageEncryptedToAll(await encryptMessage('hi', [aliceKey]), [])).toBe(false);
+    expect(await isMessageEncryptedToAll('not armor', [aliceKey])).toBe(false);
+  });
 });
