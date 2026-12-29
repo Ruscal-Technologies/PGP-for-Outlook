@@ -119,10 +119,16 @@ async function closeBrowser() {
 const child = spawn(browser, [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
   '--remote-debugging-port=0', // lets closeBrowser() work; the port is picked at random, local only
+  // GitHub's runners don't have Edge's sandbox set up. Only our own page is opened.
+  ...(process.env.CI ? ['--no-sandbox'] : []),
   `--user-data-dir=${profile}`, `http://127.0.0.1:${server.address().port}/`,
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 let browserOutput = '';
 child.stderr.on('data', (chunk) => { browserOutput += chunk; });
+child.on('exit', (code, signal) => {
+  // Exit code 0 is normal: Edge on Windows may hand over to another process.
+  if (code !== 0) finish({ error: `${browser} stopped early (${signal ?? `exit code ${code}`})` });
+});
 let requests = 0;
 server.on('request', () => { requests += 1; });
 child.on('error', (error) => finish({ error: `Could not start ${browser}: ${error.message}` }));
