@@ -465,6 +465,11 @@ Access-Control-Allow-Origin: https://your-addin-host.example.com
 The email address(es) in `companyKeyEmails` must have their PGP public keys
 discoverable via **WKD** (preferred) or **VKS** (keys.openpgp.org).
 
+If you set `companyKeyRequired`, publish the key via WKD on your own domain.
+Encryption is blocked while a required key can't be found, so with a key that is
+only on keys.openpgp.org, an outage there stops everyone in your organization
+from encrypting.
+
 ### Fallback: manual override
 
 If your org cannot host a well-known file, an admin (or the user themselves)
