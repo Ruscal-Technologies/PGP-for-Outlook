@@ -190,7 +190,7 @@ web/                                  ← Web app (host on any HTTPS server)
 ├── Functions/
 │   └── FunctionFile.html / .js       ← UI-less ribbon action host
 ├── js/
-│   ├── openpgp.min.mjs               ← OpenPGP.js v5 (ES module)
+│   ├── openpgp.min.mjs               ← OpenPGP.js v6 (ES module; copied from npm)
 │   ├── wkd.js                        ← WKD client
 │   └── pgp/                          ← Shared PGP modules
 │       ├── pgp-core.js               ← Cryptographic operations
@@ -643,7 +643,7 @@ Outlook following
 
 | Library | Version | License | Purpose |
 |---------|---------|---------|---------|
-| [OpenPGP.js](https://openpgpjs.org/) | 5.5.0 | LGPL-3.0 | All cryptographic operations |
+| [OpenPGP.js](https://openpgpjs.org/) | 6.3.3 | LGPL-3.0 | All cryptographic operations |
 | [wkd-client](https://github.com/wiktor-k/openpgp-wkd) | bundled | LGPL-3.0 | WKD key lookup |
 | [Office.js](https://docs.microsoft.com/en-us/javascript/api/overview/outlook) | CDN | MIT | Outlook add-in API |
 | [Fluent UI Core](https://developer.microsoft.com/en-us/fluentui) | 9.6.0 | MIT | CSS design system |

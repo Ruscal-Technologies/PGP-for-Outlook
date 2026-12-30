@@ -1,9 +1,7 @@
 // A real, freshly-generated (throwaway, no security value) legacy PGP key —
 // DSA-1024 primary + ElGamal-1024 encryption subkey, self-signed with SHA-256
-// (this is GnuPG 2.4's default; genuinely reproducing an old SHA-1
-// self-signature would need forging packets or an ancient GnuPG version, so
-// that specific retry path in pgp-core.js's _isLegacySelfSigError handling
-// remains untested — see CLAUDE.md's test-suite section).
+// (this is GnuPG 2.4's default; keys with old SHA-1 self-signatures are built
+// in tests/pgp-core-old-keys.test.js instead).
 //
 // This still gives real coverage of the ElGamal/DSA "weak key" detection and
 // rejection paths (_isWeakKeyError, hasWeakEncryptionKey) and the modern-

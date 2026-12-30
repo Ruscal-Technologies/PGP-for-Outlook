@@ -1,6 +1,6 @@
 /**
  * pgp-core.js
- * Core PGP cryptographic operations built on OpenPGP.js v5.
+ * Core PGP cryptographic operations built on OpenPGP.js v6.
  *
  * This module is the only place in the add-in that directly calls the
  * OpenPGP.js library.  All other modules go through these wrappers, which
@@ -25,22 +25,29 @@
 
 import * as openpgp from '../openpgp.min.mjs';
 
+// v6 refuses keys whose self-signatures carry no key flags, as some very old
+// PGP software produced. v5 accepted them, so users may have such a key, and
+// could not decrypt their own mail without this. Set globally because it is
+// needed everywhere, and this module is the library's only importer.
+openpgp.config.allowMissingKeyFlags = true;
+
 // ── Internal helpers for legacy-key interoperability ──────────────────────────
 
 /**
  * Returns true when the error is the OpenPGP.js "too weak" rejection thrown
  * by key.getEncryptionKey() when the key uses an algorithm listed in
- * config.rejectPublicKeyAlgorithms (e.g. ElGamal, DSA).
+ * config.rejectPublicKeyAlgorithms (e.g. ElGamal, DSA), or a rejected curve.
  */
 function _isWeakKeyError(err) {
   const msg = err?.message ?? '';
   return msg.includes('too weak') ||
+         msg.includes('keys using curve') ||
          msg.includes('Could not find valid encryption key');
 }
 
 /**
  * Returns true when the error is the self-signature validation failure that
- * OpenPGP.js v5 throws for old DSA/ElGamal keys whose self-signatures use
+ * OpenPGP.js throws for old DSA/ElGamal keys whose self-signatures use
  * SHA-1 — a hash algorithm that is in config.rejectHashAlgorithms by default.
  */
 function _isLegacySelfSigError(err) {
@@ -56,7 +63,7 @@ function _isLegacySelfSigError(err) {
  */
 function _buildPermissiveConfig() {
   // ElGamal encrypt-only is algorithm 16 in RFC 4880 §9.1.
-  // OpenPGP.js v5 puts it in rejectPublicKeyAlgorithms by default.
+  // OpenPGP.js puts it in rejectPublicKeyAlgorithms by default.
   const elgamalId = openpgp.enums?.publicKey?.elgamal ?? 16;
   const rejectSet = new Set(openpgp.config?.rejectPublicKeyAlgorithms ?? []);
   rejectSet.delete(elgamalId);
@@ -67,7 +74,7 @@ function _buildPermissiveConfig() {
  * Build a one-off OpenPGP.js config suitable for READING legacy DSA/ElGamal
  * private keys.
  *
- * Old DSA keys self-sign with SHA-1 (hash algorithm 2).  OpenPGP.js v5 rejects
+ * Old DSA keys self-sign with SHA-1 (hash algorithm 2).  OpenPGP.js rejects
  * SHA-1 by default (it is in config.rejectHashAlgorithms) because SHA-1 is
  * cryptographically weak for new signatures.  However, self-signatures on
  * pre-existing keys cannot be changed without re-signing the key, and SHA-1
@@ -97,6 +104,57 @@ function _buildLegacyKeyReadConfig() {
   rejectPK.delete(elgamalId);
 
   return { rejectHashAlgorithms: rejectHashes, rejectPublicKeyAlgorithms: rejectPK };
+}
+
+/** True for a key packet too weak to use itself: DSA, ElGamal or short RSA. */
+function _isWeakPacket(key) {
+  const { algorithm, bits } = key.getAlgorithmInfo();
+  return algorithm === 'dsa' || algorithm === 'elgamal' ||
+    (algorithm.startsWith('rsa') && bits < openpgp.config.minRSABits);
+}
+
+/**
+ * Config that tolerates a weak PRIMARY key (DSA or short RSA), for keys
+ * upgraded by addModernSubkeys(). v6 also checks the primary key when one of
+ * its subkeys is used, which would reject those keys' modern subkeys. ElGamal
+ * and SHA-1 stay rejected. This also permits the weak key itself, so callers
+ * must check with _isWeakPacket() that the key doing the work is a modern one.
+ */
+function _buildWeakPrimaryConfig() {
+  const rejectPK = new Set(openpgp.config.rejectPublicKeyAlgorithms);
+  rejectPK.delete(openpgp.enums.publicKey.dsa);
+  return { rejectPublicKeyAlgorithms: rejectPK, minRSABits: 0 };
+}
+
+/**
+ * If the signature was made by a modern subkey of a weak primary key, returns
+ * that key; otherwise null. A signature by the weak key itself never qualifies.
+ */
+function _findUpgradedSigner(signature, verificationKeys) {
+  return verificationKeys.find((key) => {
+    const [signer] = key.getKeys(signature.keyID);
+    return signer && _isWeakPacket(key) && !_isWeakPacket(signer);
+  }) ?? null;
+}
+
+/**
+ * Config for retrying an encryption that the strict defaults refused. Legacy
+ * DSA/ElGamal/SHA-1 keys are allowed. Short RSA is allowed only if no short
+ * RSA key would do any of the work, i.e. it is just the primary key of keys
+ * that have modern subkeys; otherwise the retry fails as the first try did.
+ */
+async function _buildEncryptRetryConfig(encryptionKeys, signingKey) {
+  const config = { ..._buildLegacyKeyReadConfig(), ...COMPRESSION_CONFIG };
+  const relaxed = { ...openpgp.config, ...config, minRSABits: 0 };
+  const isShortRsa = k => k.getAlgorithmInfo().algorithm.startsWith('rsa') && _isWeakPacket(k);
+  try {
+    const used = await Promise.all([
+      ...encryptionKeys.map(k => k.getEncryptionKey(undefined, undefined, undefined, relaxed)),
+      ...(signingKey ? [signingKey.getSigningKey(undefined, undefined, undefined, relaxed)] : []),
+    ]);
+    if (!used.some(isShortRsa)) config.minRSABits = 0;
+  } catch { /* unusable for another reason; let the retry report it */ }
+  return config;
 }
 
 /**
@@ -266,7 +324,7 @@ export async function getKeyInfo(armoredKey) {
     });
 
   // getPrimaryUser() validates self-signatures with the global (strict) config.
-  // In OpenPGP.js v5.5.0 the method does not accept a runtime config parameter,
+  // The method does not accept a runtime config parameter,
   // so we cannot selectively loosen it for one call.  On failure for legacy keys
   // we extract the UID directly from key.getUserIDs() which reads the raw UserID
   // packets without any signature validation.
@@ -307,7 +365,9 @@ export async function getKeyInfo(armoredKey) {
     created: key.getCreationTime(),
     expires: expirationTime === Infinity ? null : expirationTime,
     isPrivate: key.isPrivate(),
-    algorithm: key.getAlgorithmInfo().algorithm,
+    // v6 renamed 'eddsa' to 'eddsaLegacy'. It is the same, current default key
+    // type; keep the name already stored in users' settings and shown in the UI.
+    algorithm: key.getAlgorithmInfo().algorithm.replace(/^eddsaLegacy$/, 'eddsa'),
   };
 }
 
@@ -434,11 +494,11 @@ export async function encryptMessage(text, recipientPublicKeys, signingKey = nul
     // rejected hash set AND removes DSA/ElGamal from the rejected PK algorithm set.
     //
     // Re-parsing from armor is required (not just passing the config to encrypt) because
-    // OpenPGP.js v5 may cache validation state on the pre-parsed Key object from its
+    // OpenPGP.js may cache validation state on the pre-parsed Key object from its
     // original strict-config parse.  Re-reading via readKey() with the legacy config
     // produces a clean Key object whose lazy validation will use the permissive config.
     if (_isWeakKeyError(err) || _isLegacySelfSigError(err)) {
-      const config = { ..._buildLegacyKeyReadConfig(), ...COMPRESSION_CONFIG };
+      const config = await _buildEncryptRetryConfig(recipientPublicKeys, signingKey);
       const reparsedKeys = await Promise.all(
         recipientPublicKeys.map(k => openpgp.readKey({ armoredKey: k.armor(), config }))
       );
@@ -494,7 +554,21 @@ export async function decryptMessage(armoredMessage, decryptionKey, verification
     try {
       // sig.verified is a Promise that resolves on valid and rejects on invalid.
       // We await it inside a try/catch to avoid unhandled rejections.
-      await sig.verified;
+      try {
+        await sig.verified;
+      } catch (err) {
+        const signer = _findUpgradedSigner(sig, verificationKeys);
+        if (!signer) throw err;
+        // Decrypt again rather than reuse the data above, so that what is
+        // returned is exactly what this verification covered.
+        result = await openpgp.decrypt({
+          ...decryptOptions,
+          message: await openpgp.readMessage({ armoredMessage }),
+          verificationKeys: signer,
+          config: _buildWeakPrimaryConfig(),
+        });
+        await result.signatures[0].verified;
+      }
       signatureResult.valid = true;
       signatureResult.signedByKeyId = sig.keyID?.toHex()?.toUpperCase() || null;
     } catch {
@@ -520,7 +594,13 @@ export async function decryptMessage(armoredMessage, decryptionKey, verification
 export async function verifyCleartextMessage(armoredCleartextMessage, verificationKeys) {
   const cleartextMessage = await openpgp.readCleartextMessage({ cleartextMessage: armoredCleartextMessage });
   try {
-    return await openpgp.verify({ message: cleartextMessage, verificationKeys });
+    const result = await openpgp.verify({ message: cleartextMessage, verificationKeys });
+    const signer = result.signatures[0] && _findUpgradedSigner(result.signatures[0], verificationKeys);
+    if (!signer) return result;
+    result.signatures[0].verified.catch(() => {}); // replaced by the result below
+    return await openpgp.verify({
+      message: cleartextMessage, verificationKeys: signer, config: _buildWeakPrimaryConfig(),
+    });
   } catch (err) {
     if (!_isLegacySelfSigError(err)) throw err;
     return await openpgp.verify({ message: cleartextMessage, verificationKeys, config: _buildLegacyKeyReadConfig() });
@@ -559,7 +639,7 @@ export async function encryptAttachment(data, filename, recipientPublicKeys, sig
     return await openpgp.encrypt(options);
   } catch (err) {
     if (_isWeakKeyError(err) || _isLegacySelfSigError(err)) {
-      const config = { ..._buildLegacyKeyReadConfig(), ...COMPRESSION_CONFIG };
+      const config = await _buildEncryptRetryConfig(recipientPublicKeys, signingKey);
       const reparsedKeys = await Promise.all(
         recipientPublicKeys.map(k => openpgp.readKey({ armoredKey: k.armor(), config }))
       );
@@ -570,7 +650,7 @@ export async function encryptAttachment(data, filename, recipientPublicKeys, sig
 }
 
 /**
- * Returns true if any key in the array uses an algorithm that OpenPGP.js v5
+ * Returns true if any key in the array uses an algorithm that OpenPGP.js
  * rejects by default (currently ElGamal and DSA).  Use this before encrypting
  * to decide whether to show a "legacy key" warning in the UI.
  *
@@ -583,7 +663,12 @@ export async function hasWeakEncryptionKey(keys) {
     try {
       await key.getEncryptionKey();
     } catch (err) {
-      if (_isWeakKeyError(err)) return true;
+      if (!_isWeakKeyError(err)) continue;
+      // An upgraded key fails because of its primary key, but would be
+      // encrypted to with its modern subkey, so it is not weak.
+      const config = { ...openpgp.config, ..._buildWeakPrimaryConfig() };
+      const usable = await key.getEncryptionKey(undefined, undefined, undefined, config).catch(() => null);
+      if (!usable || _isWeakPacket(usable)) return true;
     }
   }
   return false;
