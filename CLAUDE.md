@@ -180,6 +180,8 @@ Key config fields: `companyKeyEnabled`, `companyKeyRequired`, `companyKeyEmails[
 
 `decryptMessage()` returns `valid` and `signerKnown`. `valid: false` with `signerKnown: false` means none of our keys made the signature, so it couldn't be checked: `MessageRead.js` shows "Signed, but not verified", not "Invalid signature", and warns more strongly when we do have a key for the sender but it isn't the one used. Decide this by comparing key IDs (`isSignerKnown()`), never by error text. With several signatures, one we have a key for is preferred.
 
+A signature made by a DSA key itself always counts as invalid here, although GnuPG accepts it. So `MessageCompose.js` turns the sign toggle off, with a note, when `isSigningKeyTooWeak()` says the user's own key would sign that way (DSA or short RSA without modern subkeys). It does this before auto-encrypt or Encrypt & Send starts.
+
 ## Handling message HTML
 
 Senders control message HTML completely, and the add-in's pages share an origin with the user's private key and passphrase. So:

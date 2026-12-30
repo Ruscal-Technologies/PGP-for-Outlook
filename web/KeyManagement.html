@@ -177,8 +177,9 @@
         </ul>
         <p style="font-size:12px;color:#3b3a39;margin:0 0 10px;">
           The add-in will decrypt messages sent to this key, but
-          <strong>new messages will not be signed</strong> with it because creating new
-          DSA/SHA-1 signatures is blocked by the underlying cryptographic library.
+          <strong>new messages will not be signed</strong> with it, because recipients
+          could see its signatures as invalid. Adding modern subkeys after the import
+          turns signing back on.
           It is strongly recommended to generate a new ECC or RSA-4096 key and share
           the new public key with your contacts.
         </p>

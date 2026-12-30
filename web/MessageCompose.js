@@ -41,7 +41,7 @@ import {
   unlockPrivateKey, readPublicKey, getKeyInfo,
   encryptMessage, encryptAttachment,
   decryptMessage, decryptAttachment,
-  hasWeakEncryptionKey,
+  hasWeakEncryptionKey, isSigningKeyTooWeak,
   base64ToUint8Array, uint8ArrayToBase64, stripPgpExtension,
   detectPgpContent, isMessageEncryptedToAll,
 } from './js/pgp/pgp-core.js';
@@ -1726,7 +1726,15 @@ Office.onReady(async () => {
 
   // Apply the user's stored sign-by-default preference.
   // The user can flip the toggle for any individual message.
-  el('sign-toggle').checked = getSignDefault();
+  // A key whose signatures would be rejected turns signing off. This must be
+  // settled before the automatic flows below start.
+  if (hasKeyPair() && await isSigningKeyTooWeak(getPublicKey())) {
+    el('sign-toggle').checked = false;
+    el('sign-toggle').disabled = true;
+    el('sign-weak-key-note').classList.remove('pgp-hidden');
+  } else {
+    el('sign-toggle').checked = getSignDefault();
+  }
 
   // The "Encrypt & Send" ribbon button opens this same pane with
   // ?mode=encryptSend (see manifest.xml's composeEncryptSendTaskPaneUrl)
