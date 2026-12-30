@@ -144,6 +144,8 @@ The unlocked private key is held **only in the JavaScript heap** — never writt
 
 The manifest in the repo points to `https://pgp-outlook.ruscaltech.com`. When forking or self-hosting, replace every URL in the file and regenerate the `<Id>` GUID. The `<AppDomains>` section controls task-pane navigation only, **not** `fetch()`/XHR (which is governed by CORS on the target server).
 
+**Every merge to `main` that changes what users get (`web/` or `manifest/`) needs its own new version**, in both manifest files, because merging deploys it. Format is `major.minor.release.build`: raise minor for new or changed behavior users will notice, release for fixes and library updates, and reset the numbers after it to 0. Changes only to tests, CI or docs keep the current version.
+
 The root `<Version>` element must strictly increase on any change that will be re-imported through admin-managed deployment (Microsoft 365 admin center → Integrated Apps) — it rejects a re-upload whose version isn't higher than what's currently installed, even for manifest changes that don't touch functionality. `manifest/manifest.json` (the unified/JSON manifest used by the separate tag-triggered `v*` release, see below) is kept in sync with the same version number by convention, though its own schema/content is otherwise independent.
 
 ### Rolling "latest" release
