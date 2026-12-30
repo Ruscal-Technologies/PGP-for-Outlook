@@ -1,6 +1,6 @@
 /* ============================================================
    pgp-addon.css  —  Shared styles for the PGP Outlook add-in
-   Uses Fluent UI (Fabric) CSS as the base; this file adds
+   The only stylesheet the panes load. Styled after Fluent UI; has
    add-in-specific components on top.
    ============================================================ */
 
