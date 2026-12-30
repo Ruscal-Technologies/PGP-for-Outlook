@@ -1,0 +1,16 @@
+# Opens a pull request when newer versions of the GitHub Actions used in
+# .github/workflows are released, at most one a month for all of them.
+#
+# The pull request checks only run tests.yml. Actions used only by
+# deploy-pages.yml are first run by the merge, so watch that deployment.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "test": "vitest run",
@@ -15,9 +15,9 @@
     "compat:generate": "node scripts/generate-compat-fixtures.mjs"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^4.1.11",
-    "jsdom": "^25.0.1",
-    "vitest": "^4.1.11"
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "openpgp": "6.3.3"

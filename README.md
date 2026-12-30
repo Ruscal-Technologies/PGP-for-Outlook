@@ -200,7 +200,7 @@ web/                                  ← Web app (host on any HTTPS server)
 │       ├── org-config.js            ← Organization-level configuration
 │       └── session-cache.js          ← In-memory unlocked-key cache
 ├── css/
-│   └── pgp-addon.css                 ← Shared Fluent UI styles
+│   └── pgp-addon.css                 ← Shared styles
 └── images/                           ← Add-in icons
 
 docs/
@@ -652,7 +652,6 @@ Outlook following
 | [OpenPGP.js](https://openpgpjs.org/) | 6.3.3 | LGPL-3.0 | All cryptographic operations |
 | [wkd-client](https://github.com/wiktor-k/openpgp-wkd) | bundled | LGPL-3.0 | WKD key lookup |
 | [Office.js](https://docs.microsoft.com/en-us/javascript/api/overview/outlook) | CDN | MIT | Outlook add-in API |
-| [Fluent UI Core](https://developer.microsoft.com/en-us/fluentui) | 9.6.0 | MIT | CSS design system |
 
 ---
 
