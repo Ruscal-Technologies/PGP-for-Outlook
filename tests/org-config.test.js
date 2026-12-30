@@ -194,6 +194,25 @@ describe('fetchCompanyKeys / getMissingCompanyKeyEmails', () => {
     expect(keyDiscoveryMock.fetchFromWKD.mock.calls.length).toBe(callsAfterFirst);
   });
 
+  it('tries again for a key it could not get, but not for the ones it has', async () => {
+    await orgConfig.loadOrgConfig('alice@acme.com');
+    let online = false;
+    keyDiscoveryMock.fetchFromVKS.mockResolvedValue(null);
+    keyDiscoveryMock.fetchFromWKD.mockImplementation(async (email) => (
+      online || email === 'legal@acme.com' ? { key: { for: email } } : null
+    ));
+    await orgConfig.fetchCompanyKeys();
+    expect(orgConfig.getMissingCompanyKeyEmails()).toEqual(['missing@acme.com']);
+
+    online = true;
+    keyDiscoveryMock.fetchFromWKD.mockClear();
+    const keys = await orgConfig.fetchCompanyKeys();
+
+    expect(keys.map((k) => k.email)).toEqual(['legal@acme.com', 'missing@acme.com']);
+    expect(orgConfig.getMissingCompanyKeyEmails()).toEqual([]);
+    expect(keyDiscoveryMock.fetchFromWKD.mock.calls).toEqual([['missing@acme.com']]);
+  });
+
   it('returns an empty array when no company emails are configured', async () => {
     keyStorageMock.getOrgOverride.mockReturnValue({ companyKeyEnabled: false, companyKeyEmails: [] });
     await orgConfig.loadOrgConfig('alice@acme.com');

@@ -12,7 +12,7 @@
 
 import {
   unlockPrivateKey,
-  decryptMessage, decryptAttachment, verifyCleartextMessage,
+  decryptMessage, decryptAttachment, verifyCleartextMessage, isSignerKnown,
   detectPgpContent, stripPgpExtension, applyDecryptedExtensionPrefix,
   encryptMessage, readPublicKey,
 } from './js/pgp/pgp-core.js';
@@ -514,7 +514,7 @@ async function detectAndRenderBody() {
 
 // ── Decrypt body ──────────────────────────────────────────────────────────────
 
-async function handleDecryptBody(encryptedBody) {
+export async function handleDecryptBody(encryptedBody) {
   const btn = el('btn-decrypt');
   const spinner = el('decrypt-spinner');
   btn.disabled = true;
@@ -544,7 +544,7 @@ async function handleDecryptBody(encryptedBody) {
       encryptedBody, privateKey, verificationKeys
     );
 
-    renderDecryptedBody(data, signatureResult, senderEmail);
+    renderDecryptedBody(data, signatureResult, senderEmail, verificationKeys.length > 0);
     hideSection('section-decrypt');
 
   } catch (e) {
@@ -561,7 +561,24 @@ async function handleDecryptBody(encryptedBody) {
   }
 }
 
-function renderDecryptedBody(text, signatureResult, senderEmail) {
+/**
+ * Why a signature couldn't be checked: we don't have the key that made it.
+ * That is not a sign of tampering, but it isn't reassuring either, least of all
+ * when we do have a key for this sender and it isn't the one that was used.
+ */
+function describeUnknownSigner(senderEmail, haveSenderKey) {
+  if (!senderEmail && !_has17) {
+    return 'Sender information is unavailable on this Outlook version. Upgrade to Outlook 2021 to verify signatures.';
+  }
+  if (haveSenderKey) {
+    return `This message was signed with a key that is not the key you have for ${senderEmail}. ` +
+      'They may have a new key, or someone else may have signed it. Check with them another way before relying on it.';
+  }
+  return `No public key found for ${senderEmail || 'the sender'}, so the signature can't be checked. ` +
+    'Import their key via Manage PGP to verify their messages.';
+}
+
+function renderDecryptedBody(text, signatureResult, senderEmail, haveSenderKey) {
   _decryptedText = text;
   _decryptedIsHtml = /^\s*<[a-zA-Z!]/.test(text);
 
@@ -582,6 +599,11 @@ function renderDecryptedBody(text, signatureResult, senderEmail) {
       sigDetails.textContent = 'Sender information unavailable on this Outlook version — upgrade to Outlook 2021 to see who signed this message.';
       sigDetails.classList.remove('pgp-hidden');
     }
+  } else if (!signatureResult.signerKnown) {
+    sigBadge.innerHTML = `<span class="pgp-badge pgp-badge--warning">Signed, but not verified</span>`;
+    sigDetails.textContent = `${describeUnknownSigner(senderEmail, haveSenderKey)} ` +
+      `Signer's key ID: ${signatureResult.signedByKeyId || 'unknown'}`;
+    sigDetails.classList.remove('pgp-hidden');
   } else {
     sigBadge.innerHTML = `<span class="pgp-badge pgp-badge--error">✗ Invalid signature</span>`;
     sigDetails.textContent = `Signature could not be verified. The message may have been tampered with.`;
@@ -945,7 +967,7 @@ function onPopoutDialogClosed(dialog, arg) {
 
 // ── Verify signed-only body ───────────────────────────────────────────────────
 
-async function handleVerifySignedBody(signedBody) {
+export async function handleVerifySignedBody(signedBody) {
   const statusEl = el('signed-body-status');
   const bodyEl = el('signed-body');
 
@@ -966,17 +988,21 @@ async function handleVerifySignedBody(signedBody) {
     const senderEmail = Office.context.mailbox.item.from?.emailAddress;
     const verificationKeys = await resolveVerificationKeys(senderEmail);
 
+    const showUnknownSigner = () => {
+      const reason = describeUnknownSigner(senderEmail, verificationKeys.length > 0);
+      statusEl.innerHTML = `<div class="pgp-alert pgp-alert--warning">${escHtml(reason)}</div>`;
+    };
     if (verificationKeys.length === 0) {
-      const noSenderDueToVersion = !senderEmail && !_has17;
-      const hint = noSenderDueToVersion
-        ? 'Sender information is unavailable on this Outlook version. Upgrade to Outlook 2021 to verify signatures.'
-        : `No public key found for <strong>${escHtml(senderEmail || 'sender')}</strong>. Import their key via Manage PGP to verify future messages.`;
-      statusEl.innerHTML = `<div class="pgp-alert pgp-alert--warning">${hint}</div>`;
+      showUnknownSigner();
       return;
     }
 
     const verifyResult = await verifyCleartextMessage(signedBody, verificationKeys);
     const sig = verifyResult.signatures[0];
+    if (sig && !isSignerKnown(sig, verificationKeys)) {
+      showUnknownSigner();
+      return;
+    }
 
     try {
       await sig.verified;

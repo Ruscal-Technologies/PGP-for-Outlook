@@ -508,20 +508,33 @@ export async function encryptMessage(text, recipientPublicKeys, signingKey = nul
   }
 }
 
+/** True if one of the keys made this signature (whether or not it is valid). */
+export function isSignerKnown(signature, verificationKeys) {
+  return verificationKeys.some(key => key.getKeys(signature.keyID).length > 0);
+}
+
+/** A message can have several signatures; puts those we have a key for first. */
+function _knownSignersFirst(signatures, verificationKeys) {
+  return [...signatures].sort((a, b) =>
+    isSignerKnown(b, verificationKeys) - isSignerKnown(a, verificationKeys));
+}
+
 /**
  * Decrypt an armored PGP message.
  *
- * Signature verification is opportunistic: if verificationKeys are provided
- * and the message was signed, the result includes a validity flag.  If no
- * verification keys are provided (or the message is unsigned), signatureResult
- * will have valid === null (not false — that would imply a failed verification).
+ * signatureResult describes the message's signature:
+ *   valid: null                      — not signed
+ *   valid: true                      — verified with one of verificationKeys
+ *   valid: false, signerKnown: true  — the check failed (e.g. tampering)
+ *   valid: false, signerKnown: false — none of verificationKeys made it, so it
+ *                                      could not be checked at all
  *
  * @param {string}             armoredMessage    - PGP-armored ciphertext
  * @param {openpgp.PrivateKey} decryptionKey     - Unlocked private key
  * @param {openpgp.Key[]}      [verificationKeys] - Public keys for signature checking
  * @returns {Promise<{
  *   data: string,
- *   signatureResult: { valid: boolean|null, signedByKeyId: string|null }
+ *   signatureResult: { valid: boolean|null, signerKnown: boolean|null, signedByKeyId: string|null }
  * }>}
  */
 export async function decryptMessage(armoredMessage, decryptionKey, verificationKeys = []) {
@@ -548,9 +561,10 @@ export async function decryptMessage(armoredMessage, decryptionKey, verification
     result = await openpgp.decrypt({ ...decryptOptions, config: _buildLegacyKeyReadConfig() });
   }
 
-  let signatureResult = { valid: null, signedByKeyId: null };
+  let signatureResult = { valid: null, signerKnown: null, signedByKeyId: null };
   if (result.signatures && result.signatures.length > 0) {
-    const sig = result.signatures[0];
+    const [sig] = _knownSignersFirst(result.signatures, verificationKeys);
+    signatureResult.signerKnown = isSignerKnown(sig, verificationKeys);
     try {
       // sig.verified is a Promise that resolves on valid and rejects on invalid.
       // We await it inside a try/catch to avoid unhandled rejections.
@@ -567,7 +581,7 @@ export async function decryptMessage(armoredMessage, decryptionKey, verification
           verificationKeys: signer,
           config: _buildWeakPrimaryConfig(),
         });
-        await result.signatures[0].verified;
+        await _knownSignersFirst(result.signatures, [signer])[0].verified;
       }
       signatureResult.valid = true;
       signatureResult.signedByKeyId = sig.keyID?.toHex()?.toUpperCase() || null;
@@ -586,24 +600,27 @@ export async function decryptMessage(armoredMessage, decryptionKey, verification
  * Centralises all openpgp.readCleartextMessage + openpgp.verify calls so that
  * the legacy-key retry logic (SHA-1 self-signatures on old DSA keys) is applied
  * consistently. MessageRead.js delegates here instead of calling openpgp directly.
+ * Signatures by one of verificationKeys come first in the result.
  *
  * @param {string}        armoredCleartextMessage - The raw PGP SIGNED MESSAGE block
  * @param {openpgp.Key[]} verificationKeys
  * @returns {Promise<openpgp.VerifyMessageResult>}
  */
 export async function verifyCleartextMessage(armoredCleartextMessage, verificationKeys) {
-  const cleartextMessage = await openpgp.readCleartextMessage({ cleartextMessage: armoredCleartextMessage });
+  const message = await openpgp.readCleartextMessage({ cleartextMessage: armoredCleartextMessage });
+  const verify = async (keys, config) => {
+    const result = await openpgp.verify({ message, verificationKeys: keys, ...(config && { config }) });
+    return { ...result, signatures: _knownSignersFirst(result.signatures, [keys].flat()) };
+  };
   try {
-    const result = await openpgp.verify({ message: cleartextMessage, verificationKeys });
+    const result = await verify(verificationKeys);
     const signer = result.signatures[0] && _findUpgradedSigner(result.signatures[0], verificationKeys);
     if (!signer) return result;
     result.signatures[0].verified.catch(() => {}); // replaced by the result below
-    return await openpgp.verify({
-      message: cleartextMessage, verificationKeys: signer, config: _buildWeakPrimaryConfig(),
-    });
+    return await verify(signer, _buildWeakPrimaryConfig());
   } catch (err) {
     if (!_isLegacySelfSigError(err)) throw err;
-    return await openpgp.verify({ message: cleartextMessage, verificationKeys, config: _buildLegacyKeyReadConfig() });
+    return await verify(verificationKeys, _buildLegacyKeyReadConfig());
   }
 }
 

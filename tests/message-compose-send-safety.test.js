@@ -26,6 +26,7 @@ vi.mock('../web/js/pgp/pgp-core.js', async (importOriginal) => ({
   encryptAttachment: vi.fn(),
   hasWeakEncryptionKey: vi.fn(),
   isMessageEncryptedToAll: vi.fn(),
+  getKeyInfo: vi.fn(),
 }));
 
 vi.mock('../web/js/pgp/key-discovery.js', () => ({
@@ -39,6 +40,7 @@ vi.mock('../web/js/pgp/org-config.js', () => ({
   isCompanyKeyRequired: vi.fn(() => false),
   getCompanyKeyEmails: vi.fn(() => []),
   fetchCompanyKeys: vi.fn(async () => []),
+  getMissingCompanyKeyEmails: vi.fn(() => []),
 }));
 
 const PAGE = readFileSync('web/MessageCompose.html', 'utf8');
@@ -426,5 +428,115 @@ describe('manually pasted recipient key (#33)', () => {
     document.getElementById('btn-refresh-recipients').click();
     await vi.advanceTimersByTimeAsync(1000);
     expect(await settle(compose.handleEncrypt())).toBe(false);
+  });
+});
+
+describe('company key', () => {
+  const legal = { email: 'legal@example.com', key: { for: 'legal@example.com', armor: () => 'LEGAL' } };
+  let org;
+  let available; // whether the company key can currently be looked up
+
+  beforeEach(async () => {
+    available = true;
+    org = await import('../web/js/pgp/org-config.js');
+    let cached = [];
+    org.isCompanyKeyEnabled.mockReturnValue(true);
+    org.isCompanyKeyRequired.mockReturnValue(true);
+    org.getCompanyKeyEmails.mockReturnValue([legal.email]);
+    org.fetchCompanyKeys.mockImplementation(async () => { if (available) cached = [legal]; return cached; });
+    org.getMissingCompanyKeyEmails.mockImplementation(() => (cached.length ? [] : [legal.email]));
+    pgpCore.getKeyInfo.mockResolvedValue({ fingerprintFormatted: 'FP' });
+  });
+
+  afterEach(() => {
+    org.isCompanyKeyEnabled.mockReset().mockReturnValue(false);
+    org.isCompanyKeyRequired.mockReset().mockReturnValue(false);
+    org.getCompanyKeyEmails.mockReset().mockReturnValue([]);
+    org.fetchCompanyKeys.mockReset().mockResolvedValue([]);
+    org.getMissingCompanyKeyEmails.mockReset().mockReturnValue([]);
+  });
+
+  const encrypt = async () => {
+    document.getElementById('btn-encrypt').click();
+    for (let i = 0; i < 50; i++) await vi.advanceTimersByTimeAsync(100);
+  };
+  const encryptedTo = () => pgpCore.encryptMessage.mock.calls.at(-1)[1].map((k) => k.for);
+
+  it('is included when required', async () => {
+    await openPane();
+    await encrypt();
+    expect(encryptedTo()).toContain(legal.email);
+    expect(status()).toMatch(/message encrypted/i);
+  });
+
+  it('stops encryption, and changes nothing, when required but not found', async () => {
+    available = false;
+    await openPane({ attachments: [{ id: 'a1', name: 'report.pdf', isInline: false }] });
+    await encrypt();
+
+    expect(pgpCore.encryptMessage).not.toHaveBeenCalled();
+    expect(outlook.body).toBe('<p>hello</p>');
+    expect(outlook.attachments.map((a) => a.name)).toEqual(['report.pdf']);
+    expect(status()).toMatch(/organization requires.*legal@example\.com/i);
+  });
+
+  it('is looked up again on the next try', async () => {
+    available = false;
+    await openPane();
+    await encrypt();
+    available = true;
+    await encrypt();
+
+    expect(encryptedTo()).toContain(legal.email);
+    expect(status()).toMatch(/message encrypted/i);
+  });
+
+  it('stops when the policy requires a key but names no address', async () => {
+    org.getCompanyKeyEmails.mockReturnValue([]);
+    org.fetchCompanyKeys.mockResolvedValue([]);
+    org.getMissingCompanyKeyEmails.mockReturnValue([]);
+    await openPane();
+    await encrypt();
+
+    expect(pgpCore.encryptMessage).not.toHaveBeenCalled();
+    expect(status()).toMatch(/organization requires/i);
+  });
+
+  it('is never sent without: Encrypt & Send stops too', async () => {
+    available = false;
+    await openPane();
+    await settle(compose.runForceEncryptAndSend());
+    expect(sendAsync).not.toHaveBeenCalled();
+  });
+
+  it('is checked for when sending a message that was already encrypted', async () => {
+    await openPane({ body: `<pre>${ARMOR}</pre>` });
+    pgpCore.isMessageEncryptedToAll.mockImplementation(async (_armor, keys) => !keys.includes(legal.key));
+    await settle(compose.runForceEncryptAndSend());
+
+    expect(sendAsync).not.toHaveBeenCalled();
+    expect(status()).toMatch(/company key/i);
+  });
+
+  it('only warns when optional and not found', async () => {
+    available = false;
+    org.isCompanyKeyRequired.mockReturnValue(false);
+    await openPane();
+    expect(document.getElementById('company-key-list').textContent).toContain(legal.email);
+    await encrypt();
+
+    expect(encryptedTo()).not.toContain(legal.email);
+    expect(status()).toMatch(/message encrypted.*without the company key.*legal@example\.com/i);
+  });
+
+  it('is left out without a warning when optional and switched off', async () => {
+    available = false;
+    org.isCompanyKeyRequired.mockReturnValue(false);
+    await openPane();
+    document.getElementById('company-key-toggle').checked = false;
+    await encrypt();
+
+    expect(encryptedTo()).not.toContain(legal.email);
+    expect(status()).not.toMatch(/company key/i);
   });
 });

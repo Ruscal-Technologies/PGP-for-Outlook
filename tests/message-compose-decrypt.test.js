@@ -61,6 +61,7 @@ vi.mock('../web/js/pgp/org-config.js', () => ({
   isCompanyKeyRequired: vi.fn(() => false),
   getCompanyKeyEmails: vi.fn(() => []),
   fetchCompanyKeys: vi.fn(async () => []),
+  getMissingCompanyKeyEmails: vi.fn(() => []),
 }));
 
 function installStubs({ bodyText = '', attachments = [], recipients = [] } = {}) {
