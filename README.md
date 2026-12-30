@@ -286,7 +286,8 @@ to a new contact.
 ### Scope of encryption
 The add-in encrypts the **HTML content** of the message body (preserving
 formatting) and replaces it with PGP armor.  When the recipient decrypts, the
-original HTML is recovered and rendered in a sandboxed iframe.  Subject lines,
+original HTML is recovered and rendered in a sandboxed iframe, where scripts
+can't run and remote images stay hidden until the user chooses to show them.  Subject lines,
 sender/recipient headers, and message metadata are **not** encrypted (this is a
 fundamental limitation of OpenPGP applied to email; metadata encryption requires
 a different transport layer entirely).
@@ -430,7 +431,7 @@ See `docs/company-config.example.json` for the full documented template.
 | `companyKeyEnabled` | boolean | `false` | Whether the company key feature is active |
 | `companyKeyRequired` | boolean | `false` | If `true`, users cannot opt out per-message |
 | `companyKeyEmails` | string[] | `[]` | Email addresses whose keys are added to every encryption |
-| `hideSupportButton` | boolean | `false` | If `true`, hides the Ko-fi support button from the Key Management pane (the external CDN script is never loaded) |
+| `hideSupportButton` | boolean | `false` | If `true`, hides the Ko-fi support button from the Key Management pane (a plain link; no third-party script is loaded) |
 | `companyDecryptedExtensionPrefix` | string | `""` | Inserted before the extension of every decrypted attachment's filename, e.g. `"pgpDecrypted"` turns `report.xlsx` into `report.pgpDecrypted.xlsx`. Leave `""` (default) for no change; `null`/absent also means no change |
 
 ### Step 2: Publish it

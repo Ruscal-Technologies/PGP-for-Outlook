@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <!-- Only our own scripts and Office.js may run; inline scripts and handlers can't.
+       'unsafe-eval' is there because Office.js loads MicrosoftAjax.js, which needs it. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-eval' https://appsforoffice.microsoft.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PGP Decrypt Message</title>
@@ -98,6 +101,10 @@
     <div id="signature-details" class="pgp-hidden" style="font-size:11px;color:#605e5c;margin-bottom:8px;"></div>
     <!-- Plain-text decrypted content (shown when payload is not HTML) -->
     <div class="pgp-decrypted-body pgp-hidden" id="decrypted-body"></div>
+    <div id="remote-images-notice" class="pgp-alert pgp-alert--info pgp-hidden">
+      Remote images are hidden, because loading them tells the sender that you opened this message.
+      <button type="button" class="pgp-btn pgp-btn--secondary pgp-btn--sm">Show images</button>
+    </div>
     <!-- HTML decrypted content — sandboxed iframe prevents script execution -->
     <div class="pgp-decrypted-html-wrapper pgp-hidden" id="decrypted-html-wrapper">
       <iframe id="decrypted-html-frame"

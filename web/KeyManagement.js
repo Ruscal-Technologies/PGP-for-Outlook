@@ -976,16 +976,5 @@ Office.onReady(async () => {
   refreshOrgPanel();
   refreshPrefsPanel();
 
-  // Ko-fi support button — loaded dynamically so the external script is never
-  // fetched when an org hides the button via hideSupportButton in org config.
-  if (!isSupportButtonHidden()) {
-    const container = el('section-kofi');
-    const script = document.createElement('script');
-    script.src = 'https://storage.ko-fi.com/cdn/widget/Widget_2.js';
-    script.onload = () => {
-      kofiwidget2.init('Support me on Ko-fi', '#72a4f2', 'R6R61WMZMW');
-      kofiwidget2.draw();
-    };
-    container.appendChild(script);
-  }
+  el('section-kofi').classList.toggle('pgp-hidden', isSupportButtonHidden());
 });

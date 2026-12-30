@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { buildDecryptedDocument } from '../web/js/pgp/untrusted-html.js';
 
 // DecryptedPopup.js's module-load-time init() reads location.search and,
 // only if a token is present, goes on to construct a BroadcastChannel and
@@ -35,7 +36,7 @@ describe('renderPayload', () => {
     const els = installStubs();
     renderPayload({ text: '<b>hello</b>', isHtml: true, title: 'PGP Decrypted : Test' });
 
-    expect(els['popout-html-frame'].srcdoc).toBe('<b>hello</b>');
+    expect(els['popout-html-frame'].srcdoc).toBe(buildDecryptedDocument('<b>hello</b>'));
     expect(els['popout-html-wrapper'].classList.remove).toHaveBeenCalledWith('pgp-hidden');
     expect(els['popout-text'].classList.remove).not.toHaveBeenCalled();
     expect(global.document.title).toBe('PGP Decrypted : Test');
@@ -100,7 +101,7 @@ describe('init() (the module-load-time handshake)', () => {
     parentChannel.postMessage({ type: 'payload', text: '<b>secret</b>', isHtml: true, title: 'PGP Decrypted : Test' });
     await new Promise((resolve) => setTimeout(resolve, 10)); // let the message be delivered
 
-    expect(els['popout-html-frame'].srcdoc).toBe('<b>secret</b>');
+    expect(els['popout-html-frame'].srcdoc).toBe(buildDecryptedDocument('<b>secret</b>'));
     expect(els['popout-html-wrapper'].classList.remove).toHaveBeenCalledWith('pgp-hidden');
     expect(els['popout-error'].textContent).toBe('');
     parentChannel.close();
