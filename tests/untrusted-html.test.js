@@ -88,14 +88,13 @@ it('finds the pages that run scripts', () => {
 describe.each(scriptPages)('%s', (page) => {
   const doc = new DOMParser().parseFromString(readFileSync(join(web, page), 'utf8'), 'text/html');
 
-  it('sets a script policy without inline script, before its first script', () => {
-    const first = doc.querySelector('meta[http-equiv="Content-Security-Policy"], script');
-    expect(first.tagName).toBe('META');
-    const scripts = first.content.match(/script-src ([^;]*)/)[1].split(' ');
-    expect(scripts.sort()).toEqual(["'self'", "'unsafe-eval'", 'https://appsforoffice.microsoft.com'].sort());
+  // 1.2.0.0 had one, and the panes never started in some versions of Outlook:
+  // there, Office.js loads MicrosoftAjax.js from another host.
+  it('has no Content-Security-Policy, which could block what Office.js loads', () => {
+    expect(doc.querySelector('meta[http-equiv="Content-Security-Policy" i]')).toBeNull();
   });
 
-  it('has no script the policy would block', () => {
+  it('has no third-party scripts, inline scripts or inline handlers', () => {
     for (const script of doc.querySelectorAll('script')) {
       expect(script.getAttribute('src')).toMatch(/^(https:\/\/appsforoffice\.microsoft\.com\/|(?!\w+:|\/\/))/);
     }
