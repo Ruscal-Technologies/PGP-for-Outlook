@@ -9,6 +9,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:browser": "node scripts/browser-check.mjs",
+    "test:gnupg": "node scripts/gnupg-check.mjs",
     "vendor": "node scripts/vendor-openpgp.mjs",
     "compat:generate": "node scripts/generate-compat-fixtures.mjs"
   },
