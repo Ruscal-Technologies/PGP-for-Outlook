@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <!-- Only our own scripts and Office.js may run; inline scripts and handlers can't.
+       'unsafe-eval' is there because Office.js loads MicrosoftAjax.js, which needs it. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-eval' https://appsforoffice.microsoft.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PGP Key Management</title>
@@ -406,7 +409,11 @@
   <!-- ═══════════════════════════════════════════════════════
        SUPPORT
   ══════════════════════════════════════════════════════════ -->
-  <div id="section-kofi" style="text-align:center;padding:12px 0 4px;"></div>
+  <!-- A plain link, not Ko-fi's button script: no third-party code may run on the page that handles private keys. -->
+  <div id="section-kofi" class="pgp-hidden" style="text-align:center;padding:12px 0 4px;">
+    <a href="https://ko-fi.com/R6R61WMZMW" target="_blank" rel="noopener noreferrer"
+       class="pgp-btn" style="background:#72a4f2;color:#fff;text-decoration:none;">Support me on Ko-fi</a>
+  </div>
 
   <footer style="text-align:center;padding:8px 0 12px;font-size:11px;color:#605e5c;">
     <a href="https://pgp-outlook.ruscaltech.com/" target="_blank" rel="noopener"

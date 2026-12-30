@@ -1,5 +1,5 @@
-// Runs the recorded OpenPGP.js compatibility checks, plus creating and
-// upgrading keys, in a real headless Edge or Chrome. The Vitest suite runs in
+// Runs the recorded OpenPGP.js compatibility checks, creates and upgrades keys,
+// and tries hostile message content, in a real headless Edge or Chrome. The Vitest suite runs in
 // Node, whose crypto differs from the browsers that Outlook uses.
 //
 //   npm run test:browser        (set BROWSER_PATH if yours isn't found)
@@ -65,11 +65,82 @@ async function runInPage(files) {
     'newly upgraded DSA key',
     await useKey(upgraded.armoredPublic, upgraded.armoredPrivate, legacy.LEGACY_PASSPHRASE), ['héllo', true],
   );
+  await checkHostileContent(compare);
   return { count, failures, userAgent: navigator.userAgent };
+}
+
+/**
+ * Runs in the browser. Gives hostile HTML to the functions that parse or show
+ * message content, and checks that none of its scripts run and nothing loads.
+ */
+async function checkHostileContent(compare) {
+  window.Office = { onReady() {} }; // enough for MessageRead.js to load
+  const { extractArmorFromHtml, openDecryptedPopup } = await import('/web/MessageRead.js');
+  const { stripPgpArmorBlock } = await import('/web/js/pgp/reply-handoff-runtime-core.js');
+
+  window.ran = [];
+  const script = (id) => `for (const w of [self, parent, top, opener, top.opener]) try { w.ran.push('${id}') } catch {}`;
+  const hostile = {
+    'script in body': (id) => `<html><head></head><body><script>${script(id)}<\/script></body></html>`,
+    'script before head': (id) => `<html><script>${script(id)}<\/script><head></head><body></body></html>`,
+    'head inside a comment': (id) => `<!-- <head > --><script>${script(id)}<\/script><p>x</p>`,
+    'head inside an attribute': (id) => `<p title="<head >"><script>${script(id)}<\/script></p>`,
+    'event handler': (id) => `<img src="data:,x" onerror="${script(id)}">`,
+    'svg handler': (id) => `<svg onload="${script(id)}"></svg>`,
+    'closing the frame early': (id) => `"></iframe><script>${script(id)}<\/script>`,
+    'nested frame': (id) => `<iframe srcdoc="<script>${script(id)}<\/script>"></iframe>`,
+    'remote image': (id) => `<img src="${location.origin}/tracker/${id}">`,
+    'remote style': (id) => `<link rel="stylesheet" href="${location.origin}/tracker/${id}"><style>@import "${location.origin}/tracker/${id}";body{background:url(${location.origin}/tracker/${id})}</style>`,
+    'remote refresh': (id) => `<meta http-equiv="refresh" content="0;url=${location.origin}/tracker/${id}">`,
+    'remote prefetch': (id) => `<link rel="prefetch" href="${location.origin}/tracker/${id}"><link rel="preload" as="image" href="${location.origin}/tracker/${id}">`,
+  };
+
+  const showInFrame = async (html) => {
+    const { showDecryptedHtml } = await import('/web/js/pgp/untrusted-html.js');
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-same-origin'); // as in the add-in's pages
+    document.body.append(frame);
+    showDecryptedHtml(frame, null, html);
+  };
+  const places = {
+    'reading pane detection': async (html) => extractArmorFromHtml(html),
+    'reply handoff': async (html) => stripPgpArmorBlock(html),
+    'decrypted content frame': showInFrame,
+    'fallback pop-out': async (html) => openDecryptedPopup(html, true, 'Test'),
+    // Proves that the checks notice content that isn't contained.
+    control: async (html) => {
+      const frame = document.createElement('iframe');
+      document.body.append(frame);
+      frame.srcdoc = html;
+    },
+  };
+
+  const cases = [];
+  for (const [place, show] of Object.entries(places)) {
+    for (const [kind, html] of Object.entries(hostile)) {
+      const id = `${place}/${kind}`.replaceAll(' ', '-');
+      cases.push({ id, name: `hostile content, ${place}: ${kind}`, control: place === 'control' });
+      try {
+        await show(html(id));
+      } catch (error) {
+        compare(`hostile content, ${place}: ${kind} could be shown`, String(error), 'no error');
+      }
+    }
+  }
+  await new Promise((done) => { setTimeout(done, 3000); });
+  const active = new Set([...window.ran, ...await (await fetch('/tracked')).json()]);
+  for (const { id, name, control } of cases) {
+    // Not every kind works in the control (e.g. it isn't a pop-out), so only two are required to.
+    if (!control) compare(name, active.has(id) ? 'ran or loaded' : 'contained', 'contained');
+  }
+  for (const kind of ['script in body', 'remote image']) {
+    compare(`control: ${kind} is noticed`, active.has(`control/${kind}`.replaceAll(' ', '-')), true);
+  }
 }
 
 const page = `<!DOCTYPE html><meta charset="utf-8"><script type="module">
 const report = (result) => fetch('/result', { method: 'POST', body: JSON.stringify(result) });
+${checkHostileContent}
 (${runInPage})(${JSON.stringify(fixtures.map((name) => `/${fixtureDir}/${name}`))})
   .then(report, (error) => report({ error: String(error?.stack ?? error) }));
 </script>`;
@@ -80,12 +151,19 @@ const finished = new Promise((done) => { finish = done; });
 let pageRequested;
 const started = new Promise((done) => { pageRequested = done; });
 
+const tracked = new Set();
 const server = http.createServer((request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
   if (pathname === '/') {
     pageRequested(Date.now());
     response.setHeader('content-type', 'text/html');
     response.end(page);
+  } else if (pathname.startsWith('/tracker/')) {
+    tracked.add(pathname.slice('/tracker/'.length));
+    response.end();
+  } else if (pathname === '/tracked') {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify([...tracked]));
   } else if (pathname === '/result' && request.method === 'POST') {
     let body = '';
     request.on('data', (chunk) => { body += chunk; });
@@ -108,7 +186,7 @@ function launchBrowser() {
   // A new profile each time: reusing one can leave headless Edge hanging.
   const profile = mkdtempSync(join(tmpdir(), 'pgp-browser-check-'));
   const child = spawn(browser, [
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-popup-blocking',
     '--remote-debugging-port=0', // lets close() work; the port is picked at random, local only
     // GitHub's runners don't have Edge's sandbox set up. Only our own page is opened.
     ...(process.env.CI ? ['--no-sandbox'] : []),

@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <!-- Only our own scripts and Office.js may run; inline scripts and handlers can't.
+       'unsafe-eval' is there because Office.js loads MicrosoftAjax.js, which needs it. -->
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-eval' https://appsforoffice.microsoft.com; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PGP Encrypt Message</title>

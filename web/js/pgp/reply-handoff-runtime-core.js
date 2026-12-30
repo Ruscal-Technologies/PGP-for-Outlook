@@ -14,6 +14,7 @@
  */
 
 import { formatDecryptedContentAsHtml } from './quoted-content.js';
+import { parseUntrustedHtml } from './untrusted-html.js';
 import { getReplyHandoffChannelName, HANDOFF_PENDING_MARKER } from './reply-handoff-channel.js';
 
 // Matches (with margin) MessageRead.js's REPLY_HANDOFF_TIMEOUT_MS (20s, #22),
@@ -108,8 +109,7 @@ export function pickSpliceMarker(html) {
  * @returns {{found: boolean, before?: string, after?: string}}
  */
 export function stripPgpArmorBlock(html) {
-  const div = document.createElement('div');
-  div.innerHTML = html;
+  const div = parseUntrustedHtml(html);
 
   const BLOCK = new Set([
     'div', 'p', 'li', 'blockquote', 'tr',

@@ -11,7 +11,7 @@
   ],
 
   "_comment5": "Set hideSupportButton to true to remove the Ko-fi support button from the Key Management pane.",
-  "_comment6": "When true, the external Ko-fi script is never loaded. Defaults to false.",
+  "_comment6": "The button is a plain link; no external script is loaded either way. Defaults to false.",
   "hideSupportButton": false,
 
   "_comment7": "Set companyDecryptedExtensionPrefix to insert a marker before the file extension",

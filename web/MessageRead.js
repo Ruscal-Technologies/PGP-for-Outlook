@@ -26,6 +26,7 @@ import {
 } from './js/pgp/session-cache.js';
 import { formatDecryptedContentAsHtml, formatDecryptedContentAsPlainTextHtml } from './js/pgp/quoted-content.js';
 import { getReplyHandoffChannelName, HANDOFF_PENDING_MARKER } from './js/pgp/reply-handoff-channel.js';
+import { buildDecryptedDocument, parseUntrustedHtml, showDecryptedHtml } from './js/pgp/untrusted-html.js';
 
 // ── Module state ──────────────────────────────────────────────────────────────
 
@@ -289,9 +290,8 @@ function sanitizeArmoredText(text) {
  * non-pre contexts, corrupting the base64 payload.  The recursive walk below
  * handles both <pre> and <div>-per-line content correctly without CSS layout.
  */
-function extractArmorFromHtml(html) {
-  const div = document.createElement('div');
-  div.innerHTML = html;
+export function extractArmorFromHtml(html) {
+  const div = parseUntrustedHtml(html);
 
   const BLOCK = new Set([
     'div', 'p', 'li', 'blockquote', 'tr',
@@ -594,19 +594,18 @@ function renderDecryptedBody(text, signatureResult, senderEmail) {
   const isHtml = /^\s*<[a-zA-Z!]/.test(text);
 
   if (isHtml) {
-    // Render in a sandboxed iframe.  'allow-same-origin' lets the iframe read
-    // its srcdoc content but scripts are NOT allowed (no 'allow-scripts').
-    // This prevents any JavaScript inside the decrypted HTML from running.
+    // The iframe is sandboxed without 'allow-scripts', and showDecryptedHtml()
+    // adds a policy that blocks remote content.  'allow-same-origin' only lets
+    // this page read the content's height.
     const frame = el('decrypted-html-frame');
-    frame.srcdoc = text;
-    el('decrypted-html-wrapper').classList.remove('pgp-hidden');
-
-    // Resize iframe to fit content once it loads
-    frame.addEventListener('load', () => {
+    // Resize to fit the content, also after the user asks to show images.
+    frame.onload = () => {
       try {
         frame.style.height = frame.contentDocument.body.scrollHeight + 32 + 'px';
       } catch { /* cross-origin guard — shouldn't fire with srcdoc + allow-same-origin */ }
-    }, { once: true });
+    };
+    showDecryptedHtml(frame, el('remote-images-notice'), text);
+    el('decrypted-html-wrapper').classList.remove('pgp-hidden');
   } else {
     el('decrypted-body').textContent = text;
     el('decrypted-body').classList.remove('pgp-hidden');
@@ -640,14 +639,15 @@ function renderDecryptedBody(text, signatureResult, senderEmail) {
  * @param {boolean} isHtml   - True when the payload is HTML
  * @param {string}  subject  - Original message subject (used as window title)
  *
- * For HTML payloads a CSP meta tag is injected to block script execution,
- * mirroring the sandbox= restriction used by the in-pane iframe.
+ * The window itself is a fixed page of ours; an HTML payload is only ever
+ * placed in a sandboxed iframe inside it, never written into the window
+ * directly, because the window shares the add-in's origin.
  * The window title is set to "PGP Decrypted : <subject>" and browser chrome
  * (address bar, toolbar, menu bar) is suppressed via window.open features.
  * Note: modern browsers may still show the address bar for security reasons,
  * but Outlook's embedded WebView typically honours these flags.
  *
- * We write the HTML directly via document.write() rather than a Blob URL.
+ * We write the page directly via document.write() rather than a Blob URL.
  * Blob URL navigation is blocked in Outlook Desktop's WebView2 host: Windows
  * intercepts the blob: protocol at the OS level and shows "Get an app to open
  * this 'blob' link".  Writing to a blank window bypasses that restriction and
@@ -658,36 +658,21 @@ function renderDecryptedBody(text, signatureResult, senderEmail) {
  * doesn't always raise the new window above the Outlook window on its own.
  * See the inline comment near that call for the focus-stacking caveats.
  */
-function openDecryptedPopup(text, isHtml, subject = '') {
+export function openDecryptedPopup(text, isHtml, subject = '') {
   const pageTitle = subject ? `PGP Decrypted : ${subject}` : 'PGP Decrypted';
-  // Escape the title for safe insertion into HTML.
-  const safeTitle = pageTitle.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escape = (value) => value
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  let html;
-  if (isHtml) {
-    // Inject charset declaration, CSP (blocks scripts), and our window title
-    // into <head>.  charset must come first so the parser uses UTF-8 from the
-    // very beginning of the document.  Any existing <title> is removed so the
-    // window caption always shows "PGP Decrypted : …" rather than the email's
-    // own title.
-    const inject = `<meta charset="UTF-8">` +
-                   `<meta http-equiv="Content-Security-Policy" ` +
-                   `content="script-src 'none'; object-src 'none';">` +
-                   `<title>${safeTitle}</title>`;
-    if (/<head[\s>]/i.test(text)) {
-      // Remove any pre-existing <title> then prepend our tags after <head …>
-      const noTitle = text.replace(/<title[^>]*>[\s\S]*?<\/title>/gi, '');
-      html = noTitle.replace(/(<head[\s>][^>]*>)/i, `$1${inject}`);
-    } else {
-      html = `<!DOCTYPE html><html><head>${inject}</head><body>${text}</body></html>`;
-    }
-  } else {
-    const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${safeTitle}</title>` +
-      `<style>body{font-family:Calibri,Arial,sans-serif;font-size:14px;` +
-      `line-height:1.6;padding:24px;white-space:pre-wrap;word-break:break-word;}</style>` +
-      `</head><body>${safe}</body></html>`;
-  }
+  const style = isHtml
+    ? 'html,body,iframe{margin:0;width:100%;height:100%;border:none;display:block;}'
+    : 'body{font-family:Calibri,Arial,sans-serif;font-size:14px;line-height:1.6;padding:24px;' +
+      'white-space:pre-wrap;word-break:break-word;}';
+  const content = isHtml
+    ? `<iframe sandbox="" referrerpolicy="no-referrer" title="Decrypted message content" ` +
+      `srcdoc="${escape(buildDecryptedDocument(text))}"></iframe>`
+    : escape(text);
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escape(pageTitle)}</title>` +
+    `<style>${style}</style></head><body>${content}</body></html>`;
 
   const win = window.open(
     '', '_blank',

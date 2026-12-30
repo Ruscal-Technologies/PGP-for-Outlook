@@ -25,6 +25,8 @@
  * should win the race against the parent's own generic backstop timer in the
  * normal case, giving the user the more specific message.
  */
+import { showDecryptedHtml } from './js/pgp/untrusted-html.js';
+
 const PGP_POPOUT_HANDSHAKE_TIMEOUT_MS = 8000;
 
 function showError(message) {
@@ -36,7 +38,11 @@ function showError(message) {
 export function renderPayload({ text, isHtml, title }) {
   document.title = title || 'PGP Decrypted';
   if (isHtml) {
-    document.getElementById('popout-html-frame').srcdoc = text;
+    showDecryptedHtml(
+      document.getElementById('popout-html-frame'),
+      document.getElementById('remote-images-notice'),
+      text,
+    );
     document.getElementById('popout-html-wrapper').classList.remove('pgp-hidden');
   } else {
     document.getElementById('popout-text').textContent = text;
