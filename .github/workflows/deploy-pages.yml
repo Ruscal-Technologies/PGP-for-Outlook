@@ -68,22 +68,22 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0 # full history so paths-filter can diff manifest.xml against the prior commit
 
       - name: Check if manifest.xml changed
         id: manifest-changed
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         with:
           filters: |
             manifest:
               - 'manifest/manifest.xml'
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: '24'
+          node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies
@@ -93,7 +93,7 @@ jobs:
         run: npm run test:coverage
 
       - name: Upload coverage report as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage
@@ -106,12 +106,12 @@ jobs:
       # We upload that directory as the Pages artifact so its contents
       # appear at the root of the Pages URL (no subdirectory prefix needed).
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: "web"
 
       - name: Upload ZIP as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PGP-for-Outlook
           path: manifest/PGP-for-Outlook.zip
@@ -120,7 +120,7 @@ jobs:
       # Attach the ZIP to a GitHub release when a version tag (v*) is pushed
       - name: Attach ZIP to GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: manifest/PGP-for-Outlook.zip
 
@@ -134,7 +134,7 @@ jobs:
           github.event_name == 'push' &&
           (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
           steps.manifest-changed.outputs.manifest == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: latest
           name: Latest manifest.xml
@@ -156,8 +156,8 @@ jobs:
 
     steps:
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
