@@ -25,7 +25,7 @@ software, plugins, or IT-managed infrastructure.
 | **Inline image handling** | Detects inline (embedded) images before encryption and warns the user. On Outlook on the web, offers automatic conversion to regular file attachments. On Outlook desktop the Office API does not expose clipboard-pasted images, so the image is removed from the message body with guidance to re-attach manually. |
 | **Message decryption** | Detects and decrypts PGP-encrypted message bodies; works on desktop, OWA, and Outlook mobile. Includes extra sanitization for Outlook Desktop's Word-based rendering engine (non-ASCII artifact stripping, armor header normalization) for broad compatibility with third-party PGP clients |
 | **Attachment decryption** | One-click decrypt and download for `.pgp` attachments |
-| **Signature verification** | Verifies inline signatures against the local keyring or WKD |
+| **Signature verification** | Verifies inline signatures against the local keyring or WKD, and says so when the signer's key isn't available instead of reporting the signature as invalid |
 | **Signed-only messages** | Displays and verifies PGP cleartext-signed messages |
 | **Encrypted reply** | After decrypting, the **Encrypted Reply** section in the read task pane opens a new compose window pre-filled with recipients (To/CC), subject (`Re: …`), and the decrypted content quoted with sender attribution and timestamp — on desktop and OWA. On iOS/Android, an in-pane workaround encrypts the reply and copies the armor to the clipboard for pasting into a normal Outlook reply |
 | **Session key cache** | Unlocked private key cached in memory for 15 minutes; passphrase is never stored |
@@ -429,7 +429,7 @@ See `docs/company-config.example.json` for the full documented template.
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
 | `companyKeyEnabled` | boolean | `false` | Whether the company key feature is active |
-| `companyKeyRequired` | boolean | `false` | If `true`, users cannot opt out per-message |
+| `companyKeyRequired` | boolean | `false` | If `true`, users cannot opt out per-message, and messages can't be encrypted while a company key can't be found. If `false`, they are encrypted without it and the user is told |
 | `companyKeyEmails` | string[] | `[]` | Email addresses whose keys are added to every encryption |
 | `hideSupportButton` | boolean | `false` | If `true`, hides the Ko-fi support button from the Key Management pane (a plain link; no third-party script is loaded) |
 | `companyDecryptedExtensionPrefix` | string | `""` | Inserted before the extension of every decrypted attachment's filename, e.g. `"pgpDecrypted"` turns `report.xlsx` into `report.pgpDecrypted.xlsx`. Leave `""` (default) for no change; `null`/absent also means no change |

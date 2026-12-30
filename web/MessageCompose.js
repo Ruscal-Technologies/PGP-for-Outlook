@@ -53,7 +53,7 @@ import {
 import { resolveRecipients, KeyStatus } from './js/pgp/key-discovery.js';
 import {
   loadOrgConfig, isCompanyKeyEnabled, isCompanyKeyRequired,
-  getCompanyKeyEmails, fetchCompanyKeys,
+  getCompanyKeyEmails, fetchCompanyKeys, getMissingCompanyKeyEmails,
 } from './js/pgp/org-config.js';
 import {
   armReplyHandoffListener, stripPgpArmorBlock, pickSpliceMarker,
@@ -93,9 +93,6 @@ let _attachments = [];
 
 /** @type {Array<{id:string, name:string, contentType:string, size:number}>} */
 let _inlineAttachments = [];
-
-/** @type {Array<{email:string, key:openpgp.Key}>} */
-let _companyKeys = [];
 
 /**
  * True when the add-in is running in Outlook on the web (OWA).
@@ -329,24 +326,26 @@ async function loadCompanyKeys() {
   // make here, so hide the entire section rather than showing a locked toggle.
   if (isCompanyKeyRequired()) {
     el('section-company-key').classList.add('pgp-hidden');
-    _companyKeys = await fetchCompanyKeys();
+    await fetchCompanyKeys(); // so it is ready when the user clicks Encrypt
     return;
   }
 
   el('company-key-disabled').classList.add('pgp-hidden');
   el('company-key-panel').classList.remove('pgp-hidden');
 
-  _companyKeys = await fetchCompanyKeys();
+  const companyKeys = await fetchCompanyKeys();
 
   const list = el('company-key-list');
   list.innerHTML = '';
 
-  if (_companyKeys.length === 0) {
-    list.innerHTML = `<li class="pgp-empty">⚠ Could not load company key(s). Encrypt anyway?</li>`;
-    return;
+  for (const email of getMissingCompanyKeyEmails()) {
+    const li = document.createElement('li');
+    li.className = 'pgp-empty';
+    li.textContent = `⚠ No key found for ${email}. Messages will be encrypted without it.`;
+    list.appendChild(li);
   }
 
-  for (const ck of _companyKeys) {
+  for (const ck of companyKeys) {
     const info = await getKeyInfo(ck.key.armor());
     const li = document.createElement('li');
     li.className = 'pgp-key-item';
@@ -355,6 +354,37 @@ async function loadCompanyKeys() {
       <span class="pgp-fingerprint">${escHtml(info.fingerprintFormatted)}</span>`;
     list.appendChild(li);
   }
+}
+
+/**
+ * Looks up the company key(s) for the message about to be encrypted, including
+ * any not found earlier. Throws if the organization requires the key and it
+ * can't be included: "required" must never quietly mean "if available".
+ *
+ * @returns {Promise<{keys: openpgp.Key[], missing: string[]}>} missing: the
+ *   addresses of optional keys that will be left out
+ */
+async function getCompanyKeysForMessage() {
+  const required = isCompanyKeyEnabled() && isCompanyKeyRequired();
+  if (!required && !(isCompanyKeyEnabled() && el('company-key-toggle').checked)) {
+    return { keys: [], missing: [] };
+  }
+
+  showStatus('Checking company key…', 'info');
+  const keys = (await fetchCompanyKeys()).map(ck => ck.key);
+  const missing = getMissingCompanyKeyEmails();
+  if (!required) return { keys, missing };
+
+  if (getCompanyKeyEmails().length === 0) {
+    throw new Error('Your organization requires a company key on every message, but its settings name no ' +
+      'address for it. Nothing was encrypted. Contact your IT administrator.');
+  }
+  if (missing.length > 0) {
+    throw new Error(`Your organization requires its company key on every message, but no key was found for ` +
+      `${missing.join(', ')}. Nothing was encrypted. Check your connection and try again, or contact your ` +
+      'IT administrator.');
+  }
+  return { keys, missing };
 }
 
 // ── Attachments ───────────────────────────────────────────────────────────────
@@ -573,6 +603,8 @@ async function runEncrypt() {
       throw new Error('Not all recipients have a resolved key yet — review the recipient list and try again.');
     }
 
+    const companyKeys = await getCompanyKeysForMessage();
+
     // 0b. Refresh the attachment list in case attachments were added after the
     //    pane was first opened.  Must be awaited so _attachments is current
     //    before the encryption loop runs.
@@ -614,10 +646,7 @@ async function runEncrypt() {
     // which would tell To/Cc recipients who was on Bcc.
     const encryptOptions = { hideRecipients: bccEmails.length > 0 };
 
-    const includeCompanyKey = isCompanyKeyEnabled() && el('company-key-toggle').checked;
-    const companyKeyObjects = includeCompanyKey ? _companyKeys.map(ck => ck.key) : [];
-
-    const allEncryptionKeys = [ownPublicKey, ...recipientKeys, ...companyKeyObjects];
+    const allEncryptionKeys = [ownPublicKey, ...recipientKeys, ...companyKeys.keys];
 
     // 2b. Warn (but do not block) if any recipient uses a legacy key algorithm
     //     such as ElGamal. Encryption will still succeed via an automatic retry
@@ -703,7 +732,11 @@ async function runEncrypt() {
       }
     }
 
-    showStatus('✓ Message encrypted. Click Send when ready.', 'success');
+    if (companyKeys.missing.length > 0) {
+      showStatus(`✓ Message encrypted, but without the company key (none found for ${companyKeys.missing.join(', ')}).`, 'warning');
+    } else {
+      showStatus('✓ Message encrypted. Click Send when ready.', 'success');
+    }
     return { outcome: EncryptOutcome.ENCRYPTED, state: { visibleEmails, bccEmails, pgpCount, plainNames } };
 
   } catch (e) {
@@ -953,6 +986,12 @@ async function findProblemWithEncryptedMessage() {
   }
   if (!await isMessageEncryptedToAll(bodyText, _recipientResults.map(r => r.key))) {
     return 'it is not encrypted for all of the current recipients';
+  }
+  if (isCompanyKeyEnabled() && isCompanyKeyRequired()) {
+    const { keys } = await getCompanyKeysForMessage();
+    if (!await isMessageEncryptedToAll(bodyText, keys)) {
+      return 'it is not encrypted with the company key your organization requires';
+    }
   }
   return null;
 }

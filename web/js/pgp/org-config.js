@@ -43,7 +43,7 @@ const DEFAULT_CONFIG = Object.freeze({
 // Config and company keys are cached for the lifetime of the task pane session.
 // Call clearOrgConfigCache() after changing the override to force a reload.
 let _cachedConfig     = null;
-let _cachedCompanyKeys = null; // [{ email, key: openpgp.Key }]
+const _cachedCompanyKeys = new Map(); // email → openpgp.Key, only for keys that were found
 
 // ── Config loading ────────────────────────────────────────────────────────────
 
@@ -136,58 +136,39 @@ export function getDecryptedExtensionPrefix() {
 /**
  * Fetch and cache the company public key objects.
  * Tries WKD first, then falls back to VKS for each configured email.
+ * A key that can't be found is looked up again on the next call, so a brief
+ * network problem doesn't last as long as the pane.
  *
  * @returns {Array<{ email: string, key: openpgp.Key }>}
  */
 export async function fetchCompanyKeys() {
-  if (_cachedCompanyKeys !== null) return _cachedCompanyKeys;
+  await Promise.all(getMissingCompanyKeyEmails().map(async (email) => {
+    let result = null;
+    try { result = await fetchFromWKD(email); } catch { /* ignore */ }
+    if (!result) {
+      try { result = await fetchFromVKS(email); } catch { /* ignore */ }
+    }
+    if (result) _cachedCompanyKeys.set(email, result.key);
+    else console.warn('No key found for company address:', email);
+  }));
 
-  const emails = getCompanyKeyEmails();
-  if (emails.length === 0) {
-    _cachedCompanyKeys = [];
-    return _cachedCompanyKeys;
-  }
-
-  const results = await Promise.allSettled(
-    emails.map(async (email) => {
-      let result = null;
-      try { result = await fetchFromWKD(email); } catch { /* ignore */ }
-      if (!result) {
-        try { result = await fetchFromVKS(email); } catch { /* ignore */ }
-      }
-      if (result) return { email, key: result.key };
-      throw new Error(`No key found for company address: ${email}`);
-    })
-  );
-
-  _cachedCompanyKeys = results
-    .filter(r => r.status === 'fulfilled')
-    .map(r => r.value);
-
-  const failed = results
-    .filter(r => r.status === 'rejected')
-    .map(r => r.reason?.message);
-  if (failed.length > 0) {
-    console.warn('Could not fetch some company keys:', failed);
-  }
-
-  return _cachedCompanyKeys;
+  return getCompanyKeyEmails()
+    .filter(email => _cachedCompanyKeys.has(email))
+    .map(email => ({ email, key: _cachedCompanyKeys.get(email) }));
 }
 
 /**
- * Return the names of any company key emails that could not be resolved.
+ * The company key emails that fetchCompanyKeys() has not found a key for.
+ * @returns {string[]}
  */
-export async function getMissingCompanyKeyEmails() {
-  const emails = getCompanyKeyEmails();
-  const keys = await fetchCompanyKeys();
-  const resolved = new Set(keys.map(k => k.email.toLowerCase()));
-  return emails.filter(e => !resolved.has(e.toLowerCase()));
+export function getMissingCompanyKeyEmails() {
+  return getCompanyKeyEmails().filter(email => !_cachedCompanyKeys.has(email));
 }
 
 /**
  * Clear caches — call after config changes.
  */
 export function clearOrgConfigCache() {
-  _cachedConfig     = null;
-  _cachedCompanyKeys = null;
+  _cachedConfig = null;
+  _cachedCompanyKeys.clear();
 }

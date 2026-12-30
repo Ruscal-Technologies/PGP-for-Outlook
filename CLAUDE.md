@@ -174,6 +174,12 @@ https://<email-domain>/.well-known/pgp-for-outlook-addin/company-config.json
 
 Key config fields: `companyKeyEnabled`, `companyKeyRequired`, `companyKeyEmails[]`, `hideSupportButton` (hides the Ko-fi donation link in the Key Management pane), and `companyDecryptedExtensionPrefix` (string, default `""`; when set, inserted before the extension of every decrypted attachment filename in `MessageRead.js`, e.g. `"pgpDecrypted"` turns `report.xlsx` into `report.pgpDecrypted.xlsx`; empty/`null`/absent leaves filenames unchanged).
 
+**Company key:** `getCompanyKeysForMessage()` (`MessageCompose.js`) looks the key(s) up as part of every encryption; `fetchCompanyKeys()` caches only keys it found, so missing ones are retried. When `companyKeyRequired` is set, a missing key (or a policy that names no address) stops encryption before anything is changed, and a send retry of an already-encrypted message is checked for it too. When it is optional, encryption goes ahead and the status says which key was left out. Known gap: if `company-config.json` itself can't be fetched, the add-in can't tell that from an organization without one, so no policy applies.
+
+## Signature results
+
+`decryptMessage()` returns `valid` and `signerKnown`. `valid: false` with `signerKnown: false` means none of our keys made the signature, so it couldn't be checked: `MessageRead.js` shows "Signed, but not verified", not "Invalid signature", and warns more strongly when we do have a key for the sender but it isn't the one used. Decide this by comparing key IDs (`isSignerKnown()`), never by error text. With several signatures, one we have a key for is preferred.
+
 ## Handling message HTML
 
 Senders control message HTML completely, and the add-in's pages share an origin with the user's private key and passphrase. So:
