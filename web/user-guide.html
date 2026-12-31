@@ -40,147 +40,164 @@
 </head>
 <body>
   <h1>PGP for Outlook — User's Guide</h1>
-  <p class="subtitle">Everything you need to send and receive encrypted email, without needing to know how PGP works under the hood.</p>
+  <p class="subtitle">This guide tells you how to send and receive encrypted email. You do not have to know how PGP works.</p>
 
   <h2>What this add-in does</h2>
   <p>
-    It encrypts the body of your email messages (and, on supported versions
-    of Outlook, attachments too) using the standard, widely-used OpenPGP
-    format, so that only your intended recipients — anyone holding the
-    matching private key, whether they use this add-in or another compatible
-    PGP program (GnuPG, Thunderbird, Kleopatra, and others all work) — can
-    read them. Anyone intercepting the message in transit, or with access to
-    the mail server, sees only unreadable scrambled text.
+    The add-in encrypts the text of your email messages. On some versions of
+    Outlook, it also encrypts attachments. Only a person who has the correct
+    private key can read an encrypted message. Other persons see only
+    scrambled text, even if they have access to the mail server.
   </p>
   <p>
-    Subject lines and the To/From/Cc headers are <strong>not</strong>
-    encrypted — this is a limitation of email itself, not this add-in. Don't
-    put anything sensitive in the subject line.
+    The add-in uses the standard OpenPGP format. Your recipients can use this
+    add-in or a different PGP program, such as GnuPG, Thunderbird or Kleopatra.
   </p>
+  <div class="callout">
+    <strong>Do not put sensitive information in the subject line.</strong>
+    The add-in cannot encrypt the subject or the To, From and Cc lines. This
+    is a limit of email, not of the add-in.
+  </div>
 
-  <h2>One-time setup: generate your key</h2>
+  <h2>One-time setup: make your key</h2>
   <ol>
-    <li>Open <strong>Manage PGP</strong> from the Outlook ribbon.</li>
-    <li>Click <strong>Generate New Key Pair</strong>, enter your name and confirm your email address, and choose a strong passphrase. Write this passphrase down somewhere safe — if you lose it, no one (including your IT department) can recover your encrypted mail.</li>
-    <li>That's it. Your key is generated and stored securely, synced automatically to every device you use Outlook on.</li>
+    <li>Click <strong>Manage PGP</strong> in the Outlook ribbon.</li>
+    <li>Click <strong>Generate New Key Pair</strong>.</li>
+    <li>Enter your name. Make sure that your email address is correct.</li>
+    <li>Enter a strong passphrase two times.</li>
+    <li>Write down the passphrase and keep it in a safe place.</li>
+    <li>Click <strong>Generate</strong>.</li>
   </ol>
+  <div class="callout">
+    <strong>Do not lose your passphrase.</strong> Without it, no person can
+    read your encrypted mail. Your IT department cannot recover it.
+  </div>
+  <p>
+    Your passphrase protects your key. Outlook keeps the key in your mailbox
+    settings, and copies it to each device on which you use Outlook.
+  </p>
 
   <h2>Sending an encrypted message</h2>
   <ol>
-    <li>Compose a new message as normal, and address it to your recipient(s).</li>
-    <li>Open the <strong>Encrypt</strong> pane from the ribbon.</li>
-    <li>The pane looks up a PGP key for each recipient automatically. If a recipient doesn't have one on file yet, you'll see that here — you can't encrypt to someone without a key.</li>
-    <li>Click <strong>Encrypt Message</strong>. Your message body is replaced with encrypted text.</li>
-    <li>Click <strong>Send</strong> in Outlook as normal.</li>
+    <li>Write a new message and add the recipients.</li>
+    <li>Click <strong>Encrypt</strong> in the ribbon. The Encrypt pane opens and looks for the key of each recipient.</li>
+    <li>Make sure that each recipient has a key. You cannot encrypt a message to a person who does not have a key.</li>
+    <li>Click <strong>Encrypt Message</strong>. Encrypted text replaces your message.</li>
+    <li>Click <strong>Send</strong> in Outlook.</li>
   </ol>
   <div class="callout">
-    Changed your mind after encrypting? A <strong>Decrypt Message</strong>
-    button appears in its place — click it to restore the original message
-    and start over.
+    If you want to change the message after you encrypt it, click
+    <strong>Decrypt Message</strong> in the same pane. The add-in puts the
+    original message back.
   </div>
 
   <h2>Reading an encrypted message</h2>
+  <ol>
+    <li>Open the message.</li>
+    <li>Click <strong>Decrypt</strong> in the ribbon.</li>
+    <li>If the add-in asks for your passphrase, enter it. The original message shows in the pane.</li>
+  </ol>
   <p>
-    Open the message and select the <strong>Decrypt</strong> pane from the
-    ribbon. Enter your passphrase once per session (it's remembered for 15
-    minutes of inactivity) and the original message appears.
+    The pane remembers your key for 15 minutes after you last use it. After
+    that time, you must enter your passphrase again.
   </p>
 
   <h2>Replying to an encrypted message</h2>
-  <p>
-    After decrypting a message, the Decrypt pane shows two buttons:
-  </p>
-  <ul>
-    <li><strong>Reply All</strong> — replies to everyone on the message.</li>
-    <li><strong>Reply Sender</strong> — replies only to the original sender.</li>
-  </ul>
-  <p>
-    Either one opens a normal Outlook reply window, addressed correctly and
-    with the decrypted message quoted underneath — write your response above
-    it, click <strong>Encrypt</strong> when you're ready, then <strong>Send</strong>
-    as usual.
-  </p>
+  <ol>
+    <li>Decrypt the message.</li>
+    <li>
+      Click one of these buttons in the Decrypt pane:
+      <ul>
+        <li><strong>Reply All</strong> replies to all the persons on the message.</li>
+        <li><strong>Reply Sender</strong> replies only to the sender.</li>
+      </ul>
+    </li>
+    <li>Write your reply above the original text in the window that opens.</li>
+    <li>Click <strong>Encrypt</strong> in the ribbon, and then click <strong>Encrypt Message</strong>.</li>
+    <li>Click <strong>Send</strong> in Outlook.</li>
+  </ol>
   <div class="callout">
-    <strong>For a long original message, there's one extra step.</strong>
-    Outlook itself limits how much text a reply window can be pre-filled
-    with, so very long messages can't be quoted in automatically the same
-    way. When this happens:
+    <strong>If the original message is very long, there can be one more step.</strong>
+    Outlook limits the quantity of text that an add-in can put in a new reply.
+    Thus, the add-in adds the original text after the reply window opens.
     <ul style="margin-bottom:0;">
       <li>
-        On Outlook Desktop (classic), a notification bar appears near the top
-        of the new reply window that says <em>"A large decrypted reply is
-        ready to be inserted into this message."</em> Click its
-        <strong>Insert decrypted reply</strong> button — the decrypted text
-        is inserted for you automatically within a few seconds.
+        In classic Outlook for Windows, a notification can show near the top of
+        the reply window: <em>"A large decrypted reply is ready to be inserted
+        into this message."</em> Click <strong>Insert decrypted reply</strong>.
+        The add-in adds the text in a few seconds.
       </li>
       <li>
-        If that notification doesn't appear (some Outlook versions don't
-        support it yet), click <strong>Insert Decrypted Reply</strong> in the
-        ribbon of the new reply window instead. It does the same thing.
+        If you do not see the notification, click <strong>Insert Decrypted
+        Reply</strong> in the ribbon of the reply window. The result is the same.
       </li>
       <li>
-        If about 20 seconds go by with nothing inserted, don't worry — the
-        add-in automatically falls back to a second reply window with the
-        message content already filled in (shortened if necessary), so you're
-        never left with a blank reply. Just close whichever window you don't
-        need.
+        If the add-in does not add the text in approximately 20 seconds, a
+        second reply window opens. It contains the original text. If the text
+        is too long, the add-in makes it shorter. Close the window that you do
+        not need.
       </li>
     </ul>
   </div>
 
   <h2>Automatic encryption and sending (optional, off by default)</h2>
   <p>
-    In <strong>Manage PGP → Personal Preferences</strong>, two optional
-    settings can make sending encrypted mail faster if you send it often to
-    the same people:
+    Two optional settings can help you if you frequently send encrypted mail
+    to the same persons. To find them, go to
+    <strong>Manage PGP → Personal Preferences</strong>. After you change a
+    setting, click <strong>Save Preferences</strong>.
   </p>
   <h3>Automatically encrypt if all recipients have valid keys</h3>
   <p>
-    When this is on, opening the Encrypt pane on any message you're
-    composing — a new message, a reply, or a forward — automatically
-    encrypts it the moment every recipient's key has been found — you don't
-    need to click Encrypt yourself. If any recipient doesn't have a key, or
-    the message needs your attention for another reason (like an embedded
-    image that can't be encrypted), it's left for you to handle manually,
-    exactly as it works today.
+    When this setting is on, open the Encrypt pane to start encryption. You do
+    not have to click <strong>Encrypt Message</strong>. The add-in encrypts the
+    message when it finds a key for each recipient. This applies to new
+    messages, replies and forwarded messages.
+  </p>
+  <p>
+    The add-in does not encrypt automatically if a recipient does not have a
+    key. It also stops if you must make a decision, for example about an image
+    in the message. Then you must encrypt the message yourself.
   </p>
   <h3>Automatically send once auto-encryption completes</h3>
   <div class="callout callout--danger">
-    <strong>This setting sends your message with no further review.</strong>
-    Once encryption succeeds, the message is sent immediately — there is no
-    confirmation step, and once it starts, there is no way to stop it. Only
-    turn this on if you're confident your recipients and message content are
-    correct before you finish composing. This option is only available when
-    "Automatically encrypt" (above) is also on, and only on newer versions
-    of Outlook that support it. This can happen the moment you open the
-    Encrypt pane, even before you've finished writing the message — only
-    open it once your message is ready to send.
+    <strong>Warning: this setting sends your message immediately after encryption.</strong>
+    The add-in does not ask you to confirm. You cannot stop the message after
+    it starts to send.
+    <ul style="margin-bottom:0;">
+      <li>Finish the message before you open the Encrypt pane. The add-in can send the message as soon as the pane opens.</li>
+      <li>Make sure that the recipients and the text are correct before you open the pane.</li>
+    </ul>
   </div>
+  <p>
+    You can use this setting only when automatic encryption is on. It is
+    available only in newer versions of Outlook.
+  </p>
 
   <h2>Frequently asked questions</h2>
   <h3>What if I lose my passphrase?</h3>
   <p>
-    There is no way to recover an encrypted message without it — not even
-    your IT administrator can help. Store it somewhere safe (a password
-    manager is ideal).
+    You cannot read your encrypted messages without it. Your IT administrator
+    cannot help. Keep your passphrase in a safe place, such as a password
+    manager.
   </p>
   <h3>Can I read my own sent messages later?</h3>
   <p>
-    Yes. Every message you encrypt is automatically also encrypted to your
-    own key, so you can always decrypt and re-read anything you've sent.
+    Yes. The add-in also encrypts each message to your own key. Thus, you can
+    always decrypt the messages that you sent.
   </p>
   <h3>What happens if I send an attachment?</h3>
   <p>
-    On Microsoft 365 subscription builds and Outlook on the web, attachments
-    are encrypted individually alongside the message body. On perpetual-license
-    builds (Outlook 2019 and 2021, purchased rather than subscribed to),
-    attachment encryption isn't available — you'll be asked to confirm
-    removing attachments before the message can be encrypted.
+    This depends on your version of Outlook:
   </p>
+  <ul>
+    <li><strong>Microsoft 365 subscription and Outlook on the web:</strong> the add-in encrypts each attachment separately.</li>
+    <li><strong>Outlook 2019 and 2021 (one-time purchase):</strong> the add-in cannot encrypt attachments. It asks you to confirm, and then removes the attachments from the message before it encrypts.</li>
+  </ul>
 
   <p style="margin-top:48px;color:#605e5c;font-size:13px;">
-    Questions not answered here? Contact your IT administrator or the team
-    that manages this add-in for your organization.
+    If this guide does not answer your question, speak to your IT administrator
+    or to the team that manages this add-in for your organization.
   </p>
 </body>
 </html>
