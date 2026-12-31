@@ -25,6 +25,8 @@ vi.mock('../web/js/pgp/pgp-core.js', async (importOriginal) => ({
   encryptMessage: vi.fn(),
   encryptAttachment: vi.fn(),
   hasWeakEncryptionKey: vi.fn(),
+  isSigningKeyTooWeak: vi.fn(),
+  unlockPrivateKey: vi.fn(),
   isMessageEncryptedToAll: vi.fn(),
   getKeyInfo: vi.fn(),
 }));
@@ -140,6 +142,8 @@ beforeEach(async () => {
   pgpCore.encryptAttachment.mockReset().mockResolvedValue(ARMOR);
   pgpCore.hasWeakEncryptionKey.mockReset().mockResolvedValue(false);
   pgpCore.isMessageEncryptedToAll.mockReset().mockResolvedValue(true);
+  pgpCore.isSigningKeyTooWeak.mockReset().mockResolvedValue(false);
+  pgpCore.unlockPrivateKey.mockReset();
 
   keyDiscovery = await import('../web/js/pgp/key-discovery.js');
   keyDiscovery.resolveRecipients.mockReset().mockImplementation(async (emails) => emails.map(found));
@@ -147,6 +151,7 @@ beforeEach(async () => {
   keyStorage = await import('../web/js/pgp/key-storage.js');
   keyStorage.getAutoEncryptDefault.mockReset().mockReturnValue(false);
   keyStorage.getAutoSendDefault.mockReset().mockReturnValue(false);
+  keyStorage.getSignDefault.mockReset().mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -538,5 +543,41 @@ describe('company key', () => {
 
     expect(encryptedTo()).not.toContain(legal.email);
     expect(status()).not.toMatch(/company key/i);
+  });
+});
+
+describe('own key too weak to sign with', () => {
+  const toggle = () => document.getElementById('sign-toggle');
+  const noteHidden = () => document.getElementById('sign-weak-key-note').classList.contains('pgp-hidden');
+
+  it('turns signing off, says why, and sends unsigned without asking for a passphrase', async () => {
+    pgpCore.isSigningKeyTooWeak.mockResolvedValue(true);
+    keyStorage.getSignDefault.mockReturnValue(true);
+    await openPane();
+    expect(toggle().checked).toBe(false);
+    expect(toggle().disabled).toBe(true);
+    expect(noteHidden()).toBe(false);
+
+    await settle(compose.runForceEncryptAndSend());
+    expect(pgpCore.unlockPrivateKey).not.toHaveBeenCalled();
+    expect(pgpCore.encryptMessage.mock.calls[0][2]).toBeNull();
+    expect(sendAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns signing off before auto-encrypt starts', async () => {
+    pgpCore.isSigningKeyTooWeak.mockResolvedValue(true);
+    keyStorage.getSignDefault.mockReturnValue(true);
+    keyStorage.getAutoEncryptDefault.mockReturnValue(true);
+    await openPane();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(pgpCore.encryptMessage.mock.calls[0][2]).toBeNull();
+  });
+
+  it('leaves the user\'s preference alone for any other key', async () => {
+    keyStorage.getSignDefault.mockReturnValue(true);
+    await openPane();
+    expect(toggle().checked).toBe(true);
+    expect(toggle().disabled).toBe(false);
+    expect(noteHidden()).toBe(true);
   });
 });

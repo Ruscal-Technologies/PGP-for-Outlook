@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as openpgp from '../web/js/openpgp.min.mjs';
 import {
   addModernSubkeys, decryptAttachment, decryptMessage, encryptAttachment, encryptMessage, generateKeyPair,
-  getKeyInfo, hasWeakEncryptionKey, readPublicKey, unlockPrivateKey, verifyCleartextMessage,
+  getKeyInfo, hasWeakEncryptionKey, isSigningKeyTooWeak, readPublicKey, unlockPrivateKey, verifyCleartextMessage,
 } from '../web/js/pgp/pgp-core.js';
 import { LEGACY_PASSPHRASE, LEGACY_PRIVATE_KEY, LEGACY_PUBLIC_KEY } from './fixtures/legacy-dsa-elgamal-key.js';
 
@@ -158,6 +158,34 @@ it('a signature made by a DSA key itself is still not accepted', async () => {
   const privateKey = await unlockPrivateKey(LEGACY_PRIVATE_KEY, LEGACY_PASSPHRASE);
   const armored = await encryptMessage('hi', [publicKey], privateKey);
   expect((await decryptMessage(armored, privateKey, [publicKey])).signatureResult.valid).toBe(false);
+});
+
+describe('isSigningKeyTooWeak', () => {
+  const makeRsa = async (rsaBits) => (await openpgp.generateKey({
+    type: 'rsa', rsaBits, userIDs: [{ email: 'rsa@example.com' }], passphrase: PASSPHRASE, config: { minRSABits: 1024 },
+  }));
+
+  it('is true for a DSA or RSA-1024 key, until modern subkeys are added', async () => {
+    const rsa = await makeRsa(1024);
+    for (const [publicKey, privateKey, passphrase] of [
+      [LEGACY_PUBLIC_KEY, LEGACY_PRIVATE_KEY, LEGACY_PASSPHRASE], [rsa.publicKey, rsa.privateKey, PASSPHRASE],
+    ]) {
+      expect(await isSigningKeyTooWeak(publicKey)).toBe(true);
+      const { armoredPublic } = await addModernSubkeys(privateKey, passphrase);
+      expect(await isSigningKeyTooWeak(armoredPublic)).toBe(false);
+    }
+  }, 30000);
+
+  it('is false for keys whose signatures are accepted', async () => {
+    const sha1 = await makeOldKey({ hashAlgorithm: 2, dropKeyFlags: false });
+    expect(await isSigningKeyTooWeak(sha1.publicKey)).toBe(false);
+    expect(await isSigningKeyTooWeak((await makeRsa(2048)).publicKey)).toBe(false);
+    expect(await isSigningKeyTooWeak((await generateKeyPair('A', 'a@example.com', 'pw')).publicKey)).toBe(false);
+  }, 30000);
+
+  it('is false when the key cannot be read, so other errors are reported as usual', async () => {
+    expect(await isSigningKeyTooWeak('not a key')).toBe(false);
+  });
 });
 
 it('ECC keys keep the algorithm name shown in Key Management', async () => {

@@ -138,6 +138,12 @@
       Signing lets recipients verify the message is genuinely from you.
       Your personal default can be changed in <strong>Manage PGP → Personal Preferences</strong>.
     </p>
+    <!-- Shown by MessageCompose.js when isSigningKeyTooWeak() is true. -->
+    <div id="sign-weak-key-note" class="pgp-alert pgp-alert--warning pgp-hidden" style="margin-top:8px;">
+      Signing is off because your key is too old: recipients could see its signatures as invalid.
+      To sign, open <strong>Manage PGP</strong>, choose <strong>Add Modern ECC Subkeys</strong>,
+      share your updated public key, then reopen this pane.
+    </div>
   </section>
 
   <!-- ── Attachment removal confirmation modal ────────── -->

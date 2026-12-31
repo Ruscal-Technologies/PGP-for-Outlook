@@ -691,6 +691,25 @@ export async function hasWeakEncryptionKey(keys) {
   return false;
 }
 
+/**
+ * True if this key would sign with DSA or short RSA. OpenPGP.js will make such
+ * a DSA signature but never accepts it, so recipients using this add-in would
+ * see "Invalid signature". False once modern subkeys are added, and for a key
+ * that can't be read or can't sign at all (signing then reports the reason).
+ *
+ * @param {string} armoredKey - Armored public or private key
+ * @returns {Promise<boolean>}
+ */
+export async function isSigningKeyTooWeak(armoredKey) {
+  const config = { ...openpgp.config, ..._buildLegacyKeyReadConfig(), minRSABits: 0 };
+  try {
+    const key = await openpgp.readKey({ armoredKey, config });
+    return _isWeakPacket(await key.getSigningKey(undefined, undefined, undefined, config));
+  } catch {
+    return false;
+  }
+}
+
 // Literal Data packet filenames that mean "not a real attachment name" —
 // RFC 4880's "_CONSOLE" (for-your-eyes-only, don't save to disk) and a generic
 // "email" placeholder some clients use for message-body data.

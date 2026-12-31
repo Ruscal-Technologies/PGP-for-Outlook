@@ -498,6 +498,11 @@ roaming settings and takes precedence over any well-known URL.
    messages by default** if you want signing on for every message without
    toggling it each time.
 
+If you imported an old DSA/ElGamal key, signing is turned off, because
+recipients using this add-in would see its signatures as invalid. To sign, click
+**Add Modern ECC Subkeys** in Manage PGP, then share your updated public key.
+Encrypting works either way, and old mail still opens.
+
 ### Adding a contact's key
 
 1. In **Manage PGP → Contacts' Keyring**, type the contact's email and click
