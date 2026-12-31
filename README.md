@@ -502,15 +502,18 @@ uses it instead of the file on your domain.
    1. Click **Generate New Key Pair**.
    2. Select ECC (recommended). Select RSA-4096 only if you must exchange mail
       with old software.
-   3. Enter your name, your email address and a strong passphrase.
-   4. Click **Generate**.
+   3. Enter your name and your email address.
+   4. Enter a strong passphrase two times.
+   5. Click **Generate**.
 
    **To import a key pair:**
    1. Click **Import Existing Key**.
    2. Paste your armored private key block, or click **Choose File…** and select an
       `.asc` file. You can use a key from GnuPG, Kleopatra, Thunderbird or other
       OpenPGP software. The key type can be RSA, ECC or DSA/ElGamal.
-   3. Enter the passphrase of the key and complete the import.
+   3. Enter the passphrase of the key and click **Import Key**.
+   4. If the key is an old DSA/ElGamal key, the add-in shows a warning. Read it. To
+      continue, click **I understand — import anyway**.
 3. Click **Copy Public Key**.
 4. Give the public key to the persons who will send you encrypted mail. You can
    send it by email, upload it to [keys.openpgp.org](https://keys.openpgp.org), or
@@ -522,8 +525,9 @@ uses it instead of the file on your domain.
 Recipients who use this add-in would see the signatures of that key as invalid.
 You can encrypt messages and read old mail as before. To sign messages:
 
-1. Click **Add Modern ECC Subkeys** in Manage PGP.
-2. Give your updated public key to your contacts.
+1. Click **Add Modern ECC Subkeys** in Manage PGP. A form opens.
+2. Enter your passphrase and click **Add Modern Subkeys**.
+3. Click **Copy Public Key**, and give the updated public key to your contacts.
 
 ### Adding a contact's key
 
@@ -535,8 +539,9 @@ You can encrypt messages and read old mail as before. To sign messages:
    3. Click **Save to Keyring**.
 4. If the add-in does not find a key:
    1. Ask the contact to send you their public key.
-   2. Click **Import** and paste the key.
-   3. Click **Save Key**.
+   2. Click **Import**. A form opens.
+   3. Enter the email address of the contact again in the form.
+   4. Paste the key and click **Save Key**.
 
 ### Encrypting a message
 
