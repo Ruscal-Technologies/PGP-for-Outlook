@@ -298,121 +298,128 @@ a different transport layer entirely).
 
 ### 1. Host the web app
 
-The `web/` folder is a static web app — no server-side code, no database.
-Host it on any HTTPS-enabled server.
+The `web/` folder is a static web app. It has no server-side code and no database.
+Put it on a web server that uses HTTPS.
+
+> HTTPS is **required** in all cases. Outlook does not load add-ins through HTTP.
 
 ---
 
 #### Option A: GitHub Pages (recommended — no infrastructure needed)
 
-This repository includes a ready-to-use GitHub Actions workflow
-(`.github/workflows/deploy-pages.yml`) that publishes the add-in automatically
-on every push to `main`/`master`.
+This repository includes a GitHub Actions workflow
+(`.github/workflows/deploy-pages.yml`). The workflow publishes the add-in
+after each push to `main` or `master`.
 
 **One-time setup:**
 
-1. Push the repository to GitHub (public or private — Pages works for both).
-2. Go to your repository's **Settings → Pages**.
-3. Under *Build and deployment*, select **GitHub Actions** as the source.
-4. Push any commit to `main`; the workflow runs and your Pages URL appears in
-   the Settings → Pages panel, e.g.:
+1. Push the repository to GitHub. The repository can be public or private.
+2. In your repository, go to **Settings → Pages**.
+3. Below *Build and deployment*, select **GitHub Actions** as the source.
+4. Push a commit to `main`. The workflow starts.
+5. When the workflow is complete, find your URL in **Settings → Pages**. For example:
    ```
    https://<your-org-or-username>.github.io/<repo-name>/
    ```
-5. Update the manifest (see step 2 below) with that URL.
+6. Put that URL in the manifest. Refer to "2. Update the manifest" below.
 
-> **HTTPS is automatic** — GitHub Pages always serves over HTTPS.
+GitHub Pages always uses HTTPS.
 
 ---
 
 #### Option B: Azure Static Web Apps
 
-Drag and drop the `web/` folder into the Azure portal,
-or connect it to the repository for automatic deployment.  Free tier available.
+Drag the `web/` folder into the Azure portal. As an alternative, connect Azure to
+the repository for automatic deployment. A free tier is available.
 
 #### Option C: SharePoint
 
-Host the folder as a SharePoint App Page.  Useful for organizations that want
-the add-in files inside their Microsoft 365 tenant.
+Host the folder as a SharePoint App Page. Use this option to keep the add-in
+files in your Microsoft 365 tenant.
 
 #### Option D: IIS / Apache / Nginx
 
-Copy the folder to a virtual directory configured for HTTPS.
-
-> HTTPS is **required** in all cases.  Office add-ins will not load over plain HTTP.
+Copy the folder to a virtual directory that uses HTTPS.
 
 ---
 
 ### 2. Update the manifest
 
-The manifest in this repository is pre-configured to point at the GitHub Pages
-deployment for this project (`https://pgp-outlook.ruscaltech.com`).
-If you fork the project or host the `web/` folder elsewhere, open
-`manifest/manifest.xml` and update every URL accordingly.  Do **not** include a
-trailing slash:
+The manifest in this repository uses the GitHub Pages site of this project
+(`https://pgp-outlook.ruscaltech.com`). If you use that site, do not change the
+manifest.
 
-```xml
-<!-- Example: update all resource URLs for a fork -->
-<bt:Url id="messageReadTaskPaneUrl"
-        DefaultValue="https://your-org.github.io/your-repo/MessageRead.html"/>
-```
+If you host the `web/` folder at a different address, do these steps:
 
-A quick way to do all substitutions at once (Linux / macOS):
+1. Open `manifest/manifest.xml`.
+2. Change each URL to your address. Do **not** put a slash at the end of your
+   address.
 
-```bash
-sed -i 's|https://pgp-outlook.ruscaltech.com|https://your-org.github.io/your-repo|g' \
-    manifest/manifest.xml
-```
+   ```xml
+   <!-- Example: update all resource URLs for a fork -->
+   <bt:Url id="messageReadTaskPaneUrl"
+           DefaultValue="https://your-org.github.io/your-repo/MessageRead.html"/>
+   ```
 
-Also replace the `<Id>` GUID with a freshly generated one so the manifest has
-a unique identity in your tenant:
+   On Linux or macOS, this command changes all the URLs:
 
-```xml
-<Id>YOUR-NEW-GUID-HERE</Id>
-```
+   ```bash
+   sed -i 's|https://pgp-outlook.ruscaltech.com|https://your-org.github.io/your-repo|g' \
+       manifest/manifest.xml
+   ```
 
-Generate a GUID with `uuidgen` (Linux/macOS) or PowerShell's `[guid]::NewGuid()`.
+3. Make a new GUID. Use `uuidgen` on Linux or macOS, or `[guid]::NewGuid()` in
+   PowerShell.
+4. Put the new GUID in the `<Id>` element. The manifest must have a unique
+   identity in your tenant.
+
+   ```xml
+   <Id>YOUR-NEW-GUID-HERE</Id>
+   ```
 
 ### 3. Deploy the manifest
 
-**Personal / testing:**
-Outlook → Get Add-ins → My Add-ins → Custom add-ins → **+ Add from file** →
-upload the XML.
+**For one person, or for tests:**
 
-**Enterprise (centralised deployment):**
-Microsoft 365 Admin Center → Settings → Integrated Apps → Upload custom app.
-Or use the `New-OrganizationAddIn` PowerShell cmdlet.
+1. In Outlook, go to **Get Add-ins → My Add-ins → Custom add-ins**.
+2. Click **+ Add from file**.
+3. Upload the XML file.
 
-> **Admin note — auto-send permission escalation:** the auto-send feature
-> requires the manifest's `ReadWriteMailbox` permission (a step up from
-> `ReadWriteItem`), which Outlook shows a distinct, more visible consent
-> description for. Re-deploying a manifest update that bumps this permission
-> should be expected to require fresh admin re-approval in each tenant before
-> auto-send will work anywhere, independent of when the manifest itself is
-> re-uploaded.
+**For an organization (centralized deployment):**
 
-That wizard also accepts a **link to a manifest file** instead of a manual
-upload. This repository's CI publishes a rolling GitHub Release, tagged
-`latest`, containing the current `manifest/manifest.xml` — updated
-automatically whenever a push to `main`/`master` changes that file and the
-test suite passes. Point the admin center at its stable download URL and it
-will always reflect the current manifest, with no re-upload needed after
-future changes:
+1. In the Microsoft 365 admin center, go to **Settings → Integrated Apps**.
+2. Click **Upload custom app**.
+3. Upload the XML file, or enter a link to the manifest file.
+
+As an alternative, use the `New-OrganizationAddIn` PowerShell cmdlet.
+
+**Link to the manifest file:** Use this link to always get the current manifest:
 
 ```
 https://github.com/<your-org-or-username>/<repo-name>/releases/latest/download/manifest.xml
 ```
 
-(Only useful once you've updated the manifest for your own fork per step 2
-above — the URL always serves *this repo's* current `manifest.xml`.)
+The link gives the manifest of the repository in the URL. If you use your own
+fork, update the manifest in that fork first (step 2 above).
+
+The CI workflow of the repository publishes this file in a GitHub Release with
+the tag `latest`. It updates the file when a push to `main` or `master` changes the
+manifest and the tests pass. You do not have to upload the manifest again.
+
+> **Note for administrators — permission for automatic sending:** The automatic
+> send feature needs the `ReadWriteMailbox` permission in the manifest. Earlier
+> versions used `ReadWriteItem`, which gives less access. Outlook shows a
+> different consent description for the new permission. After this change, an
+> administrator in each tenant must usually approve the add-in again. Automatic
+> sending does not work in a tenant before that approval.
 
 ---
 
 ## Organization configuration (company / legal key)
 
-IT administrators can enable the company key feature — which automatically adds
-a designated legal or compliance key to every encrypted message — by publishing
-a small JSON file on their domain.
+The add-in can encrypt each message to a company key also. This can be a legal
+or compliance key. To use this feature, an IT administrator publishes a small
+JSON file on the domain of the organization.
 
 ### Step 1: Create the config file
 
@@ -424,37 +431,37 @@ a small JSON file on their domain.
 }
 ```
 
-See `docs/company-config.example.json` for the full documented template.
+For the full template, refer to `docs/company-config.example.json`.
 
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
-| `companyKeyEnabled` | boolean | `false` | Whether the company key feature is active |
-| `companyKeyRequired` | boolean | `false` | If `true`, users cannot opt out per-message, and messages can't be encrypted while a company key can't be found. If `false`, they are encrypted without it and the user is told |
-| `companyKeyEmails` | string[] | `[]` | Email addresses whose keys are added to every encryption |
-| `hideSupportButton` | boolean | `false` | If `true`, hides the Ko-fi support button from the Key Management pane (a plain link; no third-party script is loaded) |
-| `companyDecryptedExtensionPrefix` | string | `""` | Inserted before the extension of every decrypted attachment's filename, e.g. `"pgpDecrypted"` turns `report.xlsx` into `report.pgpDecrypted.xlsx`. Leave `""` (default) for no change; `null`/absent also means no change |
+| `companyKeyEnabled` | boolean | `false` | If `true`, the company key feature is on |
+| `companyKeyRequired` | boolean | `false` | If `true`, users cannot turn off the company key for a message. If the add-in cannot find a company key, it does not encrypt the message. If `false`, the add-in encrypts the message without the missing key and tells the user |
+| `companyKeyEmails` | string[] | `[]` | The add-in adds the keys of these email addresses to each encrypted message |
+| `hideSupportButton` | boolean | `false` | If `true`, the Key Management pane does not show the Ko-fi support button. The button is only a link. It does not load a third-party script |
+| `companyDecryptedExtensionPrefix` | string | `""` | The add-in puts this text before the extension of each decrypted attachment. For example, `"pgpDecrypted"` changes `report.xlsx` to `report.pgpDecrypted.xlsx`. If the value is `""`, `null` or absent, the name does not change |
 
 ### Step 2: Publish it
 
-Upload the file to your web server at one of the following paths (the add-in
-tries them in order, using the first that returns a successful response):
+Upload the file to one of these addresses on your web server:
 
 ```
 Primary:  https://<your-email-domain>/.well-known/pgp-for-outlook-addin/company-config.json
 Fallback: https://openpgpkey.<your-email-domain>/.well-known/pgp-for-outlook-addin/company-config.json
 ```
 
-The add-in derives the URL from the signed-in user's email domain automatically.
-For `alice@acme.com` it first tries
-`https://acme.com/.well-known/pgp-for-outlook-addin/company-config.json`, then
-`https://openpgpkey.acme.com/.well-known/pgp-for-outlook-addin/company-config.json`.
+The add-in gets the domain from the email address of the user. It tries the
+primary address first, and then the fallback address. It uses the first address
+that gives a successful response. For example, for `alice@acme.com` it tries:
 
-The fallback path lets organisations that already run a WKD server on
-`openpgpkey.<domain>` co-locate the add-in config there without needing to
-publish anything at the apex domain.
+1. `https://acme.com/.well-known/pgp-for-outlook-addin/company-config.json`
+2. `https://openpgpkey.acme.com/.well-known/pgp-for-outlook-addin/company-config.json`
 
-The file must be served without authentication.  If your add-in is hosted on a
-different origin you may need to add a CORS header:
+If you have a WKD server on `openpgpkey.<domain>`, you can put the file there.
+Then it is not necessary to publish a file on your primary domain.
+
+The web server must supply the file without authentication. If the add-in is on
+a different origin, it can be necessary to add this CORS header:
 
 ```
 Access-Control-Allow-Origin: https://your-addin-host.example.com
@@ -462,20 +469,25 @@ Access-Control-Allow-Origin: https://your-addin-host.example.com
 
 ### Step 3: Publish the company public key
 
-The email address(es) in `companyKeyEmails` must have their PGP public keys
-discoverable via **WKD** (preferred) or **VKS** (keys.openpgp.org).
+Publish a PGP public key for each email address in `companyKeyEmails`. Use
+**WKD** (recommended) or **VKS** (keys.openpgp.org).
 
-If you set `companyKeyRequired`, publish the key via WKD on your own domain.
-Encryption is blocked while a required key can't be found, so with a key that is
-only on keys.openpgp.org, an outage there stops everyone in your organization
-from encrypting.
+If `companyKeyRequired` is `true`, publish the key through WKD on your own domain.
+The add-in cannot encrypt messages when it cannot find a required key. If the
+key is only on keys.openpgp.org and that server is not available, no user in your
+organization can encrypt.
 
 ### Fallback: manual override
 
-If your org cannot host a well-known file, an admin (or the user themselves)
-can set the org config manually via **Manage PGP → Organization Settings →
-Manual Override → Save Override**.  This stores the config in the user's own
-roaming settings and takes precedence over any well-known URL.
+If your organization cannot host the file, set the configuration in the add-in.
+An administrator or the user can do these steps:
+
+1. Open **Manage PGP** and go to **Organization Settings → Manual Override**.
+2. Enter the settings.
+3. Click **Save Override**.
+
+Outlook keeps this configuration in the roaming settings of the user. The add-in
+uses it instead of the file on your domain.
 
 ---
 
@@ -483,82 +495,108 @@ roaming settings and takes precedence over any well-known URL.
 
 ### Initial setup
 
-1. Open any email in Outlook and click **Manage PGP** in the ribbon.
-2. Set up your key pair — choose one of:
-   - **Generate New Key Pair** — choose ECC (recommended) or RSA-4096 for
-     legacy compatibility, fill in your name, email, and a strong passphrase.
-   - **Import Existing Key** — paste your armored private key block (from
-     GnuPG, Kleopatra, Thunderbird, etc.), or click **Choose File…** to load
-     it from a `.asc` file, then enter its passphrase to verify. Any OpenPGP
-     key type is accepted (RSA, ECC, DSA/ElGamal).
-3. Click **Copy Public Key** and share it with contacts who need to send you
-   encrypted mail (email it, upload to [keys.openpgp.org](https://keys.openpgp.org),
-   or publish via WKD).
-4. Optionally, go to **Personal Preferences** and enable **Sign encrypted
-   messages by default** if you want signing on for every message without
-   toggling it each time.
+1. Open an email in Outlook and click **Manage PGP** in the ribbon.
+2. Make a new key pair, or import a key pair that you have.
 
-If you imported an old DSA/ElGamal key, signing is turned off, because
-recipients using this add-in would see its signatures as invalid. To sign, click
-**Add Modern ECC Subkeys** in Manage PGP, then share your updated public key.
-Encrypting works either way, and old mail still opens.
+   **To make a new key pair:**
+   1. Click **Generate New Key Pair**.
+   2. Select ECC (recommended). Select RSA-4096 only if you must exchange mail
+      with old software.
+   3. Enter your name, your email address and a strong passphrase.
+   4. Click **Generate**.
+
+   **To import a key pair:**
+   1. Click **Import Existing Key**.
+   2. Paste your armored private key block, or click **Choose File…** and select an
+      `.asc` file. You can use a key from GnuPG, Kleopatra, Thunderbird or other
+      OpenPGP software. The key type can be RSA, ECC or DSA/ElGamal.
+   3. Enter the passphrase of the key and complete the import.
+3. Click **Copy Public Key**.
+4. Give the public key to the persons who will send you encrypted mail. You can
+   send it by email, upload it to [keys.openpgp.org](https://keys.openpgp.org), or
+   publish it through WKD.
+5. If you want to sign all your encrypted messages, go to **Personal Preferences**.
+   Set **Sign encrypted messages by default** to on, and click **Save Preferences**.
+
+**If you import an old DSA/ElGamal key,** the add-in sets signing to off.
+Recipients who use this add-in would see the signatures of that key as invalid.
+You can encrypt messages and read old mail as before. To sign messages:
+
+1. Click **Add Modern ECC Subkeys** in Manage PGP.
+2. Give your updated public key to your contacts.
 
 ### Adding a contact's key
 
-1. In **Manage PGP → Contacts' Keyring**, type the contact's email and click
-   **Find** — the add-in checks WKD and keys.openpgp.org automatically.
-2. If their key is found, verify the fingerprint with them out-of-band, then
-   click **Save to Keyring**.
-3. If no key is found, ask them to send you their public key and click
-   **Import** to paste it in.
+1. In **Manage PGP → Contacts' Keyring**, enter the email address of the contact.
+2. Click **Find**. The add-in looks for the key through WKD and on keys.openpgp.org.
+3. If the add-in finds a key:
+   1. Speak to the contact, for example by telephone. Do not use email for this check.
+   2. Make sure that the fingerprint is correct.
+   3. Click **Save to Keyring**.
+4. If the add-in does not find a key:
+   1. Ask the contact to send you their public key.
+   2. Click **Import** and paste the key.
+   3. Click **Save Key**.
 
 ### Encrypting a message
 
-1. Compose a new message and add recipients normally.
-2. Click **Encrypt** in the ribbon.
-   - The add-in always re-checks the To/CC fields the moment you click Encrypt,
-     so a message sent immediately after **Encrypted Reply** pre-fills
-     recipients still resolves them correctly — you don't need to click into
-     the field first.
-3. The pane shows key status for each recipient.  Resolve any missing keys.
-4. Optionally enable **Sign this message** (requires your passphrase at send
-   time).  The toggle starts in the state you set in Personal Preferences and
-   can be flipped for any individual message.
-5. Click **Encrypt Message** and enter your passphrase if signing is enabled.
-   - If the message contains **inline images** (e.g. pasted from the clipboard),
-     a warning appears. On **Outlook on the web** you can click **Convert to
-     Regular Attachments** to move them automatically. On **Outlook desktop**
-     the Office API does not expose pasted images, so you must save the image
-     to disk, remove it from the body, and re-attach it as a file before
-     encrypting.
-6. Click Outlook's normal **Send** button.
+1. Write a new message and add the recipients.
+2. Click **Encrypt** in the ribbon. The pane shows the key status of each recipient.
+3. If a key is missing, add it. You cannot encrypt until each recipient has a key.
+4. If you want to sign this message, set **Sign this message** to on. Your
+   preference in **Personal Preferences** sets the initial position. A change here
+   applies only to this message.
+5. Click **Encrypt Message**. The add-in examines the recipients again before it
+   encrypts.
+6. If you sign the message, enter your passphrase when the add-in asks for it.
+7. Click **Send** in Outlook.
+
+**If the message contains inline images,** for example an image that you pasted, the
+add-in shows a warning:
+
+- **In Outlook on the web,** click **Convert to Regular Attachments**. The add-in
+  moves the images for you.
+- **In Outlook desktop,** the add-in cannot read pasted images. Do these steps
+  before you encrypt:
+  1. Save the image to your disk.
+  2. Remove the image from the message.
+  3. Attach the saved image as a file.
 
 ### Decrypting a message
 
 1. Open the encrypted message and click **Decrypt** in the ribbon.
-2. Enter your passphrase — the decrypted content appears in the task pane.
-3. For `.pgp` attachments, click **Decrypt & Download** next to each file.
+2. If the add-in asks for your passphrase, enter it. The task pane shows the
+   decrypted message.
+3. To open a `.pgp` attachment, click **Decrypt & Download** adjacent to the file.
 
 ### Replying encrypted
 
-After decrypting, the **Encrypted Reply** section appears at the top of the
-task pane (above the decrypted content):
+After you decrypt a message, the **Encrypted Reply** section shows at the top of
+the task pane. It has two buttons:
 
-- **Reply All** — opens a new compose window addressed to the sender and all
-  other original recipients, with a `Re:` subject and the decrypted message
-  quoted (including sender name and original send time).
-- **Reply Sender** — same, but addressed to the sender only.
+- **Reply All** opens a reply to the sender and all the other recipients.
+- **Reply Sender** opens a reply to the sender only.
 
-On desktop/OWA, click **Encrypt** in the ribbon before sending.  On mobile,
-use the in-pane compose area that opens when you tap either button.
+The reply has a `Re:` subject. It includes the decrypted message, the name of the
+sender and the time of the message.
 
-For a very large decrypted message, both buttons instead open Outlook's own
-native reply (proper threading) and insert the decrypted content into it
-automatically. On classic Outlook for Windows this normally completes on its
-own within a few seconds; if you see a notification offering to "Insert
-decrypted reply," click it to finish.  If neither completes in time, a
-second, plain-text-quoted reply window opens as a fallback — close whichever
-one you don't need.
+**In Outlook desktop and Outlook on the web:**
+
+1. Write your reply.
+2. Click **Encrypt** in the ribbon, and then click **Encrypt Message**.
+3. Click **Send**.
+
+**In Outlook mobile,** write your reply in the task pane. Refer to "Outlook on iOS
+and Android" above.
+
+**If the decrypted message is very large,** the buttons open a standard Outlook
+reply. The add-in then puts the decrypted text into that reply. In classic Outlook
+for Windows, this usually occurs in a few seconds.
+
+- If you see a notification with **Insert decrypted reply**, click it.
+- If the text is not in the reply after approximately 20 seconds, a second reply
+  window opens. It contains the message as plain text. Close the window that you do
+  not need.
 
 ---
 
